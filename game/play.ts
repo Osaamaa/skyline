@@ -2,12 +2,12 @@ import * as T from 'three'
 import {web,shadow} from './effects'
 import {command,axes,isMotion} from './keys'
 import {webTarget} from './sim'
-import {traffic} from './cars'
-import {nearCar,streetStart,carPoint,type Car} from './motor'
+import {traffic,boardingMotion,passengerPose} from './cars'
+import {nearCar,streetStart,carPoint,type Car,LOAD,UNLOAD} from './motor'
 import {city} from './city'
 import {clear,rig} from './rig'
 import {Session,type Ticket} from './network'
-import {action,clamp,controls,dist,ground,refuge,tick,defaults,type Point,type Look,type Hero} from './sim'
+import {action,clamp,controls,dist,ground,destination,startStreet,tick,defaults,type Point,type Look,type Hero} from './sim'
 type Prefs={sound:boolean,quality:string,touch?:boolean}
 export type Running=ReturnType<typeof play>
 export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exit:(reason:string)=>void,menu:()=>void,street=false){
@@ -19,7 +19,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  const cars=traffic(scene,town.reflection)
  const node=(id:string)=>el.querySelector<HTMLElement>('#'+id)!
  const input=controls(),session=new Session(look,input,ticket,exit),keys=new Set<string>()
- if(street&&session.host)Object.assign(session.state.players[0],streetStart)
+ if(street&&session.host){Object.assign(session.state.players[0],streetStart);startStreet(session.state)}
  const signal=new AbortController(),on={signal:signal.signal}
  const audio=window.AudioContext?new AudioContext():null
  function sound(from:number,to:number,duration=.16,volume=.07){
@@ -72,7 +72,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const self=session.state.players.find(p=>p.id===session.id)
   if(k==='car'){
    input.car++
-   if(self&&self.car<0&&nearCar(session.state,self)<0)notice(session.state.carrier===self.id?'Deliver the civilian first':'Stand in front of a car or beside a stopped car',1800)
+   if(self&&self.car<0&&nearCar(session.state,self)<0)notice(session.state.carrier===self.id?'Stand beside a car or in its path to load the passenger':'Stand in front of a car or beside a stopped car',1800)
    return
   }
   if(self&&self.car>=0)return
@@ -253,12 +253,14 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    if(civilian.root.parent===r.figure.socket)scene.add(civilian.root)
    scene.remove(r.figure.root,r.line,r.shot,r.pulse,r.shade);clear(r.shot);clear(r.shade);clear(r.figure.root);clear(r.line);clear(r.pulse);people.delete(id)
   }
+  const fleet=cars(s.cars,new T.Vector3(me.x,me.y,me.z),dt,t,session.host)
   for(const p of s.players){
    if(!people.has(p.id))people.set(p.id,character(p))
    const actor=people.get(p.id)!,{figure,line,shot,pulse,shade}=actor
    follow(figure.root.position,p,dt)
    const a=figure.root.rotation.y
    figure.root.rotation.y=a+Math.atan2(Math.sin(-p.face-a),Math.cos(-p.face-a))*(1-Math.exp(-dt*(p.guard?32:17)))
+   if(p.wall||p.car>=0)figure.root.rotation.y=-p.face
    const hit=p.webCD>.55&&p.shot>=0?s.enemies[p.shot]:null
    const bound=hit?{x:hit.x,y:hit.y+1,z:hit.z}:undefined
    if(p.rope&&actor.links!==p.links){
@@ -270,9 +272,17 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    const rival=s.enemies[p.opponent]
    const contactPoint=rival&&dist(p,rival)<1.45?rival:undefined
    const vehicle=s.cars[p.car]
-   const handle=vehicle&&vehicle.stage===1&&vehicle.age>0&&vehicle.age<.59?
-    doorHandle(vehicle):undefined
-   figure.pose(t,p,p.id===s.carrier,false,leftLine?bound:p.rope||bound||handle,leftLine?p.rope!:p.rope?bound:undefined,contactPoint)
+   const moving=vehicle&&(vehicle.stage===LOAD||vehicle.stage===UNLOAD)
+   const armsFull=p.id===s.carrier&&(!vehicle||vehicle.passenger<1)
+   const atDoor=vehicle&&vehicle.age>0&&((vehicle.stage===1&&vehicle.age<.53)||(moving&&vehicle.age<.44))
+   const handle=atDoor?doorHandle(vehicle):undefined
+   const motion=vehicle?boardingMotion(vehicle,fleet.collars.get(p.car)):undefined
+   if(vehicle&&vehicle.stage===2){
+    const model=fleet.state[p.car]
+    figure.root.position.set(-.42,0,-.09).applyAxisAngle(arm.set(0,1,0),-model.angle).add(model.pos)
+    figure.root.rotation.y=-model.angle
+   }
+   figure.pose(t,p,armsFull,false,leftLine?bound:p.rope||bound||handle,leftLine?p.rope!:p.rope?bound:undefined,contactPoint,motion)
    contact(shade,figure.root.position,ground(p.x,p.z)?.y||0)
    function beam(wire:typeof line,end:Point|undefined,side:number,u:number){
     wire.visible=!!end
@@ -292,24 +302,29 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const player=people.get(me.id)!.figure.root
   const car=s.cars[me.car],stage=car?.stage||0
   const available=nearCar(s,me),offer=s.cars[available]
+  const safe=destination(s),rescuing=s.carrier===me.id
+  const curb=rescuing&&car&&s.bay&&dist(car,safe)<5.9
+  const passengerDoor=stage===LOAD||stage===UNLOAD
   el.classList.toggle('driving',!!car)
-  carButton.style.display=offer||stage===2?'flex':'none'
+  carButton.style.display=(offer&&!action(s,me))||stage===2?'flex':'none'
+  if(stage===2&&car.age===0&&oldStage===3)notice('Move to a clear spot to open both doors')
+  carButton.setAttribute('aria-label',rescuing?(car?'Park and take passenger out':'Seat passenger and drive'):'Take or exit car')
   if(stage!==oldStage){
    if(stage===2){sound(115,39,.19,.2);notice('Engine on',750)}
-   if(stage===1||stage===3)sound(280,82,.15)
+   if(stage===1||stage===3||passengerDoor)sound(280,82,.15)
    if(!stage)sound(130,43,.19,.2)
    oldStage=stage
   }
-  if(car?.away&&!oldDriver)notice('Driver exiting',760)
+  if(car?.away&&!oldDriver)sound(180,58,.2,.12)
   oldDriver=car?.away||0
   motor(car?.speed||0,!!car&&stage===2&&!paused)
   const carrying=s.carrier===me.id,speed=car?Math.abs(car.speed):Math.hypot(me.v.x,me.v.z)
   const ease=1-Math.exp(-dt*5.5)
-  if(car&&drag===-1){
-   const direction=car.yaw+(stage===2?0:-car.side*1.31)
+  if((car||me.wall)&&drag===-1){
+   const direction=car?car.yaw+(stage===2?0:-car.side*1.23):me.face+.29
    const delta=direction-yaw
    yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*(stage===2?7.8:4.8)))
-   pitch+=(.245-pitch)*ease
+   pitch+=((car?.245:.19)-pitch)*ease
   }
   const rival=s.enemies[me.opponent]
   const duel=me.guard>0&&rival&&dist(me,rival)<2.9&&me.grounded&&!carrying&&!me.dodge
@@ -319,18 +334,21 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    duelSide=(dx*Math.cos(yaw)+dz*Math.sin(yaw))*(dx*Math.sin(yaw)-dz*Math.cos(yaw))>0?-1:1
   }
   const side=duel?duelSide*clamp(Math.abs(Math.cos(me.face-yaw))*1.03-.21,0,.82):
-   carrying&&me.grounded&&!input.x&&!input.z?.64:0
+   carrying&&!car&&me.grounded&&!input.x&&!input.z?.64:0
   orbit+=(side-orbit)*(1-Math.exp(-dt*(duel?8:5)))
-  downTilt+=((me.wall?-.36:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
+  downTilt+=((me.wall?-.25:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
   const elevation=clamp(pitch+downTilt,-.78,1.25)
-  if(car)goal.set(car.x-player.position.x+Math.sin(car.yaw)*car.speed*.05,-.27,car.z-player.position.z-Math.cos(car.yaw)*car.speed*.05)
+  if(car){
+   const center=stage===2?1:.59
+   goal.set((car.x-player.position.x)*center+Math.sin(car.yaw)*car.speed*.05,-.27,(car.z-player.position.z)*center-Math.cos(car.yaw)*car.speed*.05)
+  }
   else if(duel)goal.set((rival.x-me.x)*.46,-.16,(rival.z-me.z)*.46)
   else if(flight)goal.set(me.v.x*.032,me.v.y*.018,me.v.z*.032)
   else goal.set(0,0,0)
   lead.lerp(goal,1-Math.exp(-dt*7))
   focus.copy(player.position).add(lead);focus.y+=1.23
   if(me.impact)focus.y+=Math.sin(me.impact*50)*me.impact*.48
-  const range=car?(stage===2?6.65+speed*.047:4.91)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
+  const range=me.wall?3.36:car?(stage===2?6.65+speed*.047:3.86)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
   chaseRange+=(range-chaseRange)*ease
   let clearance=chaseRange
   const fov=(cam.aspect<1?72:62)+clamp((speed-12)*.33,0,7)
@@ -346,24 +364,22 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   cam.position.y=Math.max(cam.position.y,(ground(cam.position.x,cam.position.z)?.y||0)+.26)
   cam.lookAt(focus);cam.updateMatrixWorld()
   town.update(t,focus)
-  cars(s.cars,focus,dt,t,session.host)
   for(const p of s.players)if(p!==me)label(p.id,p.look.name,p,2.5,'#adebff')
-  const safe=refuge(s)
   zone.position.copy(safe);zone.position.y=.13;zone.visible=!!s.carrier
   pickup.visible=!s.carrier;pickup.position.copy(s.woman);pickup.position.y+=.06
   if(s.carrier){
    const carrier=people.get(s.carrier)!.figure
-   if(civilian.root.parent!==carrier.socket)carrier.socket.add(civilian.root)
-   civilian.root.position.set(0,0,0);civilian.root.rotation.set(0,0,0)
+   const pilot=s.players.find(p=>p.id===s.carrier)!
+   passengerPose(scene,civilian,carrier,s.cars[pilot.car],fleet.state[pilot.car],t)
    civShade.visible=false
-   label('mission','Safe zone · '+Math.round(dist(me,safe))+' m',safe,1,'#6affb4',true)
+   label('mission',(s.bay?'Drop-off · ':'Safe zone · ')+Math.round(dist(me,safe))+' m',safe,1,'#6affb4',true)
   }else{
    if(civilian.root.parent!==scene)scene.add(civilian.root)
    contact(civShade,s.woman,s.woman.y)
    civilian.root.position.copy(s.woman);civilian.root.rotation.set(0,Math.atan2(s.woman.x-me.x,s.woman.z-me.z),0)
    label('mission','Rescue · '+Math.round(dist(me,s.woman))+' m',s.woman,2.35,'#ffc05c',true)
   }
-  civilian.pose(t,undefined,false,!!s.carrier)
+  if(!s.carrier)civilian.pose(t)
   const aim=node('aim')
   const target=car||(carrying&&me.rope)||me.webCD?-1:webTarget(s,me,yaw)
   let nearest=Infinity,near=-1
@@ -409,20 +425,38 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const pinned=near>=0&&s.enemies[near].trap>0
   const steer=mobile?'Steer with the stick':'Steer with ↑ ↓ ← →'
   let tip=''
-  if(car){
+  if(me.wall){
+   node('goal').textContent=me.ledge?'Pulling up':'Wall crawl'
+   tip=mobile?'Stick to crawl • Release to hold • Tap jump to leap':'Arrows to crawl • Release to hold • Space to leap off'
+  }else if(car){
    node('goal').textContent=stage===1?'Taking the wheel':stage===3?'Parking':'Street Patrol'
-   if(stage===1)tip=car.npc?'Opening door…':'Getting in…'
+   if(passengerDoor){
+    node('goal').textContent=stage===LOAD?'Seating the civilian':'Helping her out'
+    tip=stage===LOAD?'Passenger side':'Returning to the passenger door'
+   }
+   if(stage===1)tip=car.npc?'Opening the driver’s door…':car.exchange&&car.age<1.85?'Clearing the driver’s seat…':'Getting in…'
    if(stage===2)tip=mobile?'Stick to drive • Hold Brake to stop • Tap car to exit':'↑ Drive   ↓ Reverse   ← → Steer   •   Space Brake   •   G Exit'
+   if(stage===2&&rescuing){
+    node('goal').textContent=curb?'At the drop-off':'Drive to the green drop-off'
+    tip=curb?(mobile?'Tap car to help her out':'Press G to park and take her out'):
+     mobile?'Stick to drive • Brake to stop • Car to unload':'↑ Drive   ← → Steer   •   Space Brake   •   G Unload'
+   }
    if(stage===3)tip='Stopping and getting out…'
+  }else if(use){
+   tip=(mobile?'Tap hand':'Enter')+' · '+use
+   if(use==='Rescue'&&s.street&&!s.round)tip+=mobile?' • Then tap car':' • Then press G to drive'
+  }else if(offer&&carrying){
+   node('goal').textContent='Passenger seat available'
+   tip=mobile?'Tap car to seat her and drive':'Press G to seat her and drive'
   }else if(offer&&nearest<4.2){
    tip=mobile?'Tap crosshair to web • Tap car to drive':'C Web   •   / Fight   •   G Drive'
   }else if(offer){
    node('goal').textContent=offer.speed>.3?'Car stopping':'Car stopped'
    tip=mobile?'Tap the car button to drive':'Press G to '+(offer.npc?'take the car':'get in')
-  }else if(use)tip=(mobile?'Tap hand':'Enter')+' · '+use
+  }
   else if(Math.max(Math.abs(me.x),Math.abs(me.z))>206)tip=mobile?'City edge • Steer back toward the towers':'City edge • Use the arrows to turn back'
   else if(input.swing||me.rope)tip=steer+(mobile||mouseSwing?' • Release to coast':' • Release Shift to coast')
-  else if(carrying)tip=me.grounded?(mobile?'Hold chain to swing':'Hold Shift to swing • Enter to deliver'):'Land in the green zone'
+  else if(carrying)tip=me.grounded?(mobile?'Tap car near traffic or hold chain to swing':'G near a car to drive • Hold Shift to swing'):'Land by a car or in the green zone'
   else if(flight)tip=steer+(mobile?' • Hold chain to swing':' • Hold Shift to swing')
   else if(nearest<=2.82)tip=mobile?'Hold swords to fight • » Dodge':'Hold / or left click to fight • C to web • Comma (,) to dodge'
   else if(pinned)tip=mobile?'Get close and tap swords':'Get close and press / or left click'

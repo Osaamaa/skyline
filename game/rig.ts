@@ -1,8 +1,8 @@
 import * as T from 'three'
+import {cling,solve,type Motion} from './contact'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {duration,contactTime,defaults,clamp,type Look,type Hero,type Enemy,type Point} from './sim'
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
-const down=vec(0,-1,0)
 const group=(parent:T.Object3D,x=0,y=0,z=0)=>{
  const g=new T.Group();parent.add(g);g.position.set(x,y,z);return g
 }
@@ -186,6 +186,12 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
    if(variant===2)oval(head,boot,0,.087,-.124,.118,.017,.083)
    if(variant===1)oval(head,coat,0,.076,.064,.154,.17,.149)
  }
+ if(driver){
+  for(const s of [-1,1]){
+   pipe(chest,'#c5c8bf',.012,[s*.08,.481,-.07],[s*.091,.397,-.145],[s*.03,.33,-.158])
+   for(let j=0;j<3;j++)pipe(chest,'#596577',.005,[s*.083,.4,-.145],[s*(.055+j*.033),.33,-.154],[s*(.06+j*.036),.269,-.118])
+  }
+ }
  const limbs=[-1,1].map(s=>{
   const arm=group(chest,s*.248,.408),elbow=group(arm,0,-.306,0),hand=group(elbow,0,-.283,0)
   const leg=group(body,s*.104,0,0),knee=group(leg,0,-.445,0),ankle=group(knee,0,-.443,0)
@@ -245,26 +251,20 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
  if(thug)root.scale.set(variant===1?1.09:.94,variant===1?1:.965,1)
  // Analytic two-bone IK. Both end targets and bend poles are in chest space.
  function reach(l:typeof limbs[number],tip:T.Vector3,pole:T.Vector3){
-  const v=tip.clone().sub(l.arm.position),d=clamp(v.length(),.09,.588)
-  v.normalize()
-  const a=(.306**2-.283**2+d*d)/(2*d),b=Math.sqrt(Math.max(0,.306**2-a*a))
-  const u=pole.addScaledVector(v,-pole.dot(v)).normalize().multiplyScalar(b).addScaledVector(v,a)
-  l.arm.quaternion.setFromUnitVectors(down,u.clone().normalize())
-  const lower=v.multiplyScalar(d).sub(u).normalize().applyQuaternion(l.arm.quaternion.clone().invert())
-  l.elbow.quaternion.setFromUnitVectors(down,lower)
+  solve(l.arm,l.elbow,.306,.283,tip,pole)
  }
  const socket=group(chest,-.108,-.884,-.267)
  socket.rotation.y=Math.PI
  const ease=(v:number)=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
  const previous=limbs.map(()=>({upper:new T.Quaternion(),lower:new T.Quaternion()}))
  let lastTime=-1
- function pose(t:number,p?:Hero|Enemy,carrying=false,held=false,aim?:Point,offhand?:Point,opponent?:Point&{pin?:Point|null}){
+ function pose(t:number,p?:Hero|Enemy,carrying=false,held=false,aim?:Point,offhand?:Point,opponent?:Point&{pin?:Point|null},motion:Motion={}){
   const h=p&&'rope' in p?p:null,e=p&&'trap' in p?p:null
   const elapsed=t-lastTime
   const blend=lastTime<0||elapsed<0||elapsed>.2?1:1-Math.exp(-Math.max(0,elapsed)*26)
   lastTime=t
   const swing=h?.rope,air=h&&!h.grounded&&!h.wall
-  const run=h?(h.wall?1:h.closing?.72:air?0:Math.min(1,Math.hypot(h.v.x,h.v.z)/8)):e?(e.trap?0:e.pace*.78):0
+  const run=h?(h.wall?0:h.closing?.72:air?0:Math.min(1,Math.hypot(h.v.x,h.v.z)/8)):e?(e.trap?0:e.pace*.78):0
   const phase=p?.step||0,hit=p?.hit||0,breath=Math.sin(t*2.8),sway=Math.sin(phase)
   const attacking=!!h?.punch,combo=h?.combo??(e?.blow&&e.blow%2?2:1)
   const remaining=attacking?contactTime(combo)-(duration(combo)-h!.punch):
@@ -287,7 +287,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   const pinned=e?.pin?(e.dead?1-fall:clamp((5.9-e.trap)*4,0,1)):0
   const low=e?.pin&&e.pin.y<e.y+.5?pinned:0
   const injured=hit*ease((.39-hit)*14)*.8
-  const seated=h?.seated||0
+  const seated=motion.passenger??h?.seated??0
   const bob=held?0:breath*.004-Math.abs(Math.cos(phase))*run*.048-guarded*(.045+Math.cos(t*9)*.012+load*.035)
   body.position.set(0,.977+bob-bend-.83*fall-.44*low-.145*lowStrike-.466*seated,0)
   body.rotation.set(held?.015:fall*1.46+injured+flight*(-.31+.43*suspended),0,h?.dodge?-.25:-lean*.72)
@@ -296,6 +296,28 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   chest.rotation.set(held?0:carrying?.085:-run*.25-bend*1.6-guarded*(.10+.21*strike-.13*load)+kick*.55-low*.54-lowStrike*.39,twist,held?.08:0)
   head.rotation.set(held?.25:run*.2-.075+injured+strike*.16,held?-.49:Math.sin(t*.84)*.13-twist*.61,held?.22:0)
   chest.rotation.x+=seated*.12
+  const climb=h?.wall?1-ease((h.ledge-.51)/.46):0
+  const crouch=motion.bend||0,duck=motion.duck||0,grip=motion.pull||0
+  if(h?.wall){
+   const cycle=h.climbPhase*Math.PI*2
+   const over=Math.sin(h.ledge*Math.PI)
+   body.position.x=.061*Math.sin(cycle)*climb
+   body.position.y-=(.094+.028*Math.cos(cycle*2)+.17*over)*climb
+   body.position.z=carrying?.31*climb:-.018*climb
+   body.rotation.x=-.095*climb
+   chest.rotation.set(-(.095+.36*over)*climb,.14*Math.cos(cycle)*climb,.095*Math.sin(cycle)*climb)
+   head.rotation.x=(.33-.16*over)*climb
+  }
+  if(duck){
+   chest.rotation.x-=.55*duck
+   body.position.y-=.102*duck
+   head.rotation.x-=.23*duck
+  }
+  if(crouch){
+   chest.rotation.x-=crouch*.73
+   body.position.y-=.219*crouch
+   head.rotation.x+=crouch*.35
+  }
   if(civil&&!held){body.position.x=.017*Math.sin(t*1.6);head.rotation.x=.06+.085*Math.sin(t*1.7);head.rotation.y=.24*Math.sin(t*1.09)}
   for(const l of limbs){
    const {arm,elbow,hand,leg,knee,ankle,s}=l
@@ -316,7 +338,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     leg.rotation.x+=Math.sin(t*4+s)*.14*suspended;leg.rotation.z+=lean*.31
     knee.rotation.x-=flight*.2
    }
-   if(h?.wall){arm.rotation.x=1.99+cycle*.72;leg.rotation.x=.66-cycle*.68;knee.rotation.x=-1.12}
+
    if(h?.flip||h?.dodge){leg.rotation.x=1.16;knee.rotation.x=-1.73;arm.rotation.set(.66,0,.37*s)}
    if(guarded){
     // Keep the off-hand near the cheek. The leading foot plants as the hips drive the shoulder.
@@ -356,12 +378,17 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     elbow.rotation.x=s===1?.69:1.27
     hand.rotation.z=s===1?.45*Math.sin(6*t):0
    }
-   if(seated){
+   if(seated&&!civil){
     leg.rotation.x+=seated*(1.69-leg.rotation.x)
     knee.rotation.x+=seated*(-1.46-knee.rotation.x)
     ankle.rotation.x=-.18*seated
     arm.rotation.set(.72*seated,0,s*.13);elbow.rotation.x=1.23*seated
     if(seated>.8)reach(l,vec(s*.162,.281,-.422),vec(s*.64,-1,.29))
+   }
+   if(crouch){
+    leg.rotation.x+=crouch*(s>0?.51:.98)
+    knee.rotation.x-=crouch*1.41
+    ankle.rotation.x+=crouch*(s>0?.89:.43)
    }
    if(carrying){
     reach(l,vec(s<0?-.135:.022,s<0?.14:.043,-.414),vec(s,-.36,.05))
@@ -372,14 +399,41 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     reach(l,vec(-.122+s*.105,.426,-.465),vec(s,.53,0))
     leg.rotation.set(.79,0,s*.47);knee.rotation.x=-1.75;ankle.rotation.x=-.33
    }
+   if(civil&&seated){
+    const a=ease(seated)
+    leg.rotation.x+=(1.53-leg.rotation.x)*a
+    leg.rotation.z+=(s*.06-leg.rotation.z)*a
+    knee.rotation.x+=(-1.32-knee.rotation.x)*a
+    ankle.rotation.x=-.22*a
+    const up=arm.quaternion.clone(),low=elbow.quaternion.clone()
+    reach(l,vec(s*.074,-.007,-.239),vec(s*.87,-.53,1))
+    arm.quaternion.slerp(up,1-a);elbow.quaternion.slerp(low,1-a)
+    hand.rotation.x=.17
+   }
+   if(driver&&grip){
+    arm.rotation.x=.16+.42*grip
+    arm.rotation.z=s*.52*grip
+    elbow.rotation.x=1.16*grip
+   }
    const target=s===1?aim:offhand
    if(hero&&target){
     const local=chest.worldToLocal(vec(target.x,target.y,target.z))
     reach(l,local,vec(s*.34,-.5,.2))
    }
+   if(hero&&motion.collar&&grip){
+    const before=arm.quaternion.clone(),low=elbow.quaternion.clone()
+    const tip=chest.worldToLocal(motion.collar[s>0?0:1].clone())
+    // Account for the distance from wrist joint to the closed fingers.
+    tip.addScaledVector(arm.position.clone().sub(tip).normalize(),.063)
+    reach(l,tip,vec(s*.89,-.48,.22))
+    arm.quaternion.slerp(before,1-grip);elbow.quaternion.slerp(low,1-grip)
+    const localGrip=elbow.worldToLocal(motion.collar[s>0?0:1].clone()).sub(hand.position).normalize()
+    hand.quaternion.slerp(new T.Quaternion().setFromUnitVectors(vec(0,-1,0),localGrip),grip)
+   }
+   if(h?.wall)cling(root,body,chest,l,h,carrying,!!target)
    const history=previous[s>0?1:0]
    // Ease between the two launchers without delaying contact or breaking a rescue grip.
-   if(!guarded&&!held&&!carrying&&blend<1){
+   if(!guarded&&!held&&!carrying&&!climb&&!grip&&blend<1){
     arm.quaternion.slerp(history.upper,1-blend);elbow.quaternion.slerp(history.lower,1-blend)
    }
    history.upper.copy(arm.quaternion);history.lower.copy(elbow.quaternion)

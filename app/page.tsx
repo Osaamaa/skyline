@@ -5,7 +5,7 @@ import {defaults,powers,type Look} from '../game/sim'
 import {enter,leave,type Ticket} from '../game/network'
 import type {Running} from '../game/play'
 const moves=[Wind,Radio,Tornado]
-const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Web a nearby criminal','C','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Take car • exit','G','Car'],['Drive • reverse • steer','↑ ↓ ← →','Left stick'],['Brake','Space','Brake'],['Pause • free mouse','Esc','Pause']]
+const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Web a nearby criminal','C','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Enter car • load or unload','G','Car'],['Climb • release to grip','↑ ↓ ← →','Stick'],['Drive • reverse • steer','↑ ↓ ← →','Left stick'],['Brake','Space','Brake'],['Pause • free mouse','Esc','Pause']]
 const colors=['#e63c26','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
 const base={sound:true,quality:'Auto',touch:undefined as boolean|undefined}
 export default function Page(){
@@ -102,7 +102,7 @@ export default function Page(){
    <label>Special ability</label><div className="powers">{moves.map((Icon,i)=><button key={i} onClick={()=>wear({...look,power:i})} className={look.power===i?'selected':''}><Icon/>{powers[i]}</button>)}</div>
    <p>{['Launch forward at high speed.','Blast nearby enemies away.','Bind nearby enemies for five seconds.'][look.power]}</p>
    <button className="row hot" onClick={close}><Check/>Save Hero<ChevronRight/></button></div></div>}
-  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Face a criminal or get close to pin them for six seconds with C. Move in close and hold attack to finish the fight. Carry the civilian from gold to green. In Street Patrol, stand in a car’s path and press G when it stops.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
+  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Face a criminal or get close to pin them for six seconds with C. Move in close and hold attack to finish the fight. In Street Patrol, rescue the woman first. Use the car control to seat her, drive to the green drop-off, then use it again to take her out. Use rescue to finish. Move against a wall to start climbing and jump to push off.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
   {(panel==='Settings'||panel==='Pause')&&<>
    {active&&<button className="row hot" onClick={close}><Play/>Resume<ChevronRight/></button>}
    {room&&<p>Room {room} · Online play continues while this menu is open.</p>}

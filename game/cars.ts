@@ -2,7 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {rig} from './rig'
 import {clamp,defaults,hero} from './sim'
-import {type Car} from './motor'
+import {type Car,carBlend,grip,gripStart,gripEnd,LOAD,UNLOAD} from './motor'
 
 // All vehicles use the same local frame. Forward is -Z and the axles are 2.72 m apart.
 function coachwork(){
@@ -121,6 +121,25 @@ function coachwork(){
  return pieces
 }
 
+
+// Both characters use the same door clock. The hero reaches the two shirt
+// seams before the seated driver's hips slide across the sill.
+export function driverPose(c:Car,driver:ReturnType<typeof rig>,pose:ReturnType<typeof hero>,t:number){
+ const elapsed=c.away,turn=c.stage===1&&c.exchange?carBlend(c.age,.38,.81):elapsed?1:0
+ const extraction=carBlend(elapsed,0,gripEnd-gripStart)
+ const stand=carBlend(elapsed,.25,.94),walk=Math.max(0,elapsed-1.07)
+ const release=carBlend(elapsed,.9,1.4)
+ const facing=elapsed?c.walkYaw:c.yaw
+ const x=elapsed?c.walkX:c.x,z=elapsed?c.walkZ:c.z
+ const lateral=-.42-.14*turn-1.185*extraction-Math.min(2.58,walk*2.06)
+ const back=-.09+.118*turn+.335*extraction+walk*1.98
+ driver.root.position.set(x+Math.cos(facing)*lateral-Math.sin(facing)*back,0,z+Math.sin(facing)*lateral+Math.cos(facing)*back)
+ driver.root.rotation.y=-facing+1.28*turn+.32*extraction+.84*release
+ driver.root.visible=true
+ pose.seated=1-stand;pose.v.z=walk?5.3:0;pose.step=walk*10.6
+ driver.pose(t,pose,false,false,undefined,undefined,undefined,{duck:.47*turn*(1-stand),pull:grip(c)})
+ return [-1,1].map(s=>driver.chest.localToWorld(new T.Vector3(s*.084,.398,-.149))) as [T.Vector3,T.Vector3]
+}
 const colors=['#e7e7e0','#35708c','#e9a132','#38394a','#a42e25','#94a1b3','#c72d23','#286c68']
 export function traffic(scene:T.Scene,env:T.Texture){
  const paint=new T.MeshStandardMaterial({vertexColors:true,envMap:env,metalness:.62,roughness:.24,envMapIntensity:1.15,side:T.DoubleSide})
@@ -140,6 +159,7 @@ export function traffic(scene:T.Scene,env:T.Texture){
   const driver=rig(defaults,'driver',j%3),pose=hero('driver',defaults)
   driver.root.visible=false;scene.add(driver.root);return {driver,pose}
  })
+ const collars=new Map<number,[T.Vector3,T.Vector3]>()
  const state=Array.from({length:64},()=>({pos:new T.Vector3(0,-500,0),angle:0,spin:0}))
  const base=new T.Matrix4(),hinge=new T.Matrix4(),turn=new T.Matrix4(),pivot=new T.Matrix4(),offset=new T.Matrix4(),color=new T.Color()
  const left=new T.Matrix4(),right=new T.Matrix4()
@@ -150,6 +170,10 @@ export function traffic(scene:T.Scene,env:T.Texture){
  }
  return (cars:Car[],target:T.Vector3,dt:number,t:number,host:boolean)=>{
   let count=0,wheels=0,occupied=0
+  collars.clear()
+  // Nearby takeovers have priority over background traffic in the actor pool.
+  const priority=cars.reduce((n,c)=>n+Number(c.stage===1&&c.exchange),0)
+  let reserved=priority
   for(let n=0;n<cars.length;n++){
    const c=cars[n],s=state[n]
    const blend=s.pos.distanceToSquared(c)>64?1:1-Math.exp(-dt*(host?48:14))
@@ -170,18 +194,12 @@ export function traffic(scene:T.Scene,env:T.Texture){
     batches.get('rim')!.setMatrixAt(wheels++,offset)
    }
    count++
-   if((c.npc||c.away)&&distance<26*26&&occupied<drivers.length){
+   const first=c.stage===1&&c.exchange
+   if(first)reserved--
+   if((c.npc||c.away)&&distance<26*26&&occupied<drivers.length-(first?0:reserved)){
     const {driver,pose}=drivers[occupied++]
-    const elapsed=c.away,stand=clamp(elapsed/.55,0,1),walk=Math.max(0,elapsed-.55)
-    const facing=elapsed?c.walkYaw:s.angle
-    const x=elapsed?c.walkX:s.pos.x,z=elapsed?c.walkZ:s.pos.z
-    const lateral=-.42+stand*(-1.55)-Math.min(3.23,walk*2.35)
-    const back=-.09+.94*stand+walk*1.88
-    driver.root.position.set(x+Math.cos(facing)*lateral-Math.sin(facing)*back,0,z+Math.sin(facing)*lateral+Math.cos(facing)*back)
-    driver.root.rotation.y=-facing+2.46*stand
-    driver.root.visible=true
-    pose.seated=1-stand;pose.v.z=walk?5:0;pose.step=walk*10.6
-    driver.pose(t,pose)
+    const data=driverPose(c,driver,pose,t)
+    if(first)collars.set(n,data)
    }
   }
   for(let j=occupied;j<drivers.length;j++)drivers[j].driver.root.visible=false
@@ -189,5 +207,40 @@ export function traffic(scene:T.Scene,env:T.Texture){
    m.count=key==='rim'?wheels:count;m.instanceMatrix.needsUpdate=true
    if(m.instanceColor)m.instanceColor.needsUpdate=true
   }
+  return {collars,state}
  }
+}
+export function boardingMotion(c:Car,collar?:[T.Vector3,T.Vector3]){
+ const load=c.stage===LOAD||c.stage===UNLOAD
+ const pulling=grip(c)
+ const reaching=c.stage===1&&c.exchange?carBlend(c.age,.32,.71)*(1-carBlend(c.age,.91,1.74)):0
+ const bend=load?.71*Math.sin(Math.PI*c.passenger):reaching*.88+pulling*.11
+ return {bend,pull:pulling,collar,duck:c.stage===1||c.stage===3?.75*Math.sin(Math.PI*carBlend(c.age,c.stage===3?.22:c.exchange?2.12:.46,c.stage===3?.76:c.exchange?2.71:1.05)):0}
+}
+const up=new T.Vector3(0,1,0)
+const seatPos=new T.Vector3(),seatRot=new T.Quaternion()
+// The seat and the hero's carry socket are in different frames. Interpolate
+// their full world transforms, matching both endpoints even on a turning car.
+export function passengerPose(scene:T.Scene,civilian:ReturnType<typeof rig>,carrier:ReturnType<typeof rig>,car:Car|undefined,rendered:{pos:T.Vector3,angle:number}|undefined,t:number){
+ const seat=car?.passenger||0
+ if(!seat||!rendered){
+  if(civilian.root.parent!==carrier.socket)carrier.socket.add(civilian.root)
+  civilian.root.position.set(0,0,0);civilian.root.quaternion.identity()
+  civilian.pose(t,undefined,false,true)
+  return
+ }
+ if(civilian.root.parent!==scene)scene.add(civilian.root)
+ const {pos,angle}=rendered
+ seatRot.setFromAxisAngle(up,-angle)
+ seatPos.set(.42,.042,-.07).applyQuaternion(seatRot).add(pos)
+ const moving=Math.sin(seat*Math.PI)
+ const {root}=civilian
+ carrier.socket.getWorldPosition(root.position)
+ carrier.socket.getWorldQuaternion(root.quaternion)
+ root.position.lerp(seatPos,seat)
+ root.position.y-=moving*.055
+ root.position.z+=moving*.13*Math.cos(angle)
+ root.position.x-=moving*.13*Math.sin(angle)
+ root.quaternion.slerp(seatRot,seat)
+ civilian.pose(t,undefined,false,seat<1,undefined,undefined,undefined,{passenger:seat,duck:moving*.81})
 }

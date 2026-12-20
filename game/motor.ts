@@ -10,7 +10,7 @@ export function fleet(){
   const across=52*lane+26+dir*2.6
   const along=n===6?-20:n===38?214:((n%32*113+(n>=32?242:0)+28)%484)-242
   return {x:horizontal?along:across,z:horizontal?across:along,y:0,
-   yaw:horizontal?dir*Math.PI/2:dir>0?0:Math.PI,speed:9+n%4,turn:0,
+   yaw:horizontal?dir*Math.PI/2:dir>0?0:Math.PI,speed:9+n%4,turn:0,passenger:0,
    owner:'',npc:true,wait:0,brake:false,door:0,stage:0,age:0,side:-1,away:0,exchange:false,walkX:0,walkZ:0,walkYaw:0}
  })
 }
@@ -29,7 +29,7 @@ function fits(c:Car,p:Location,r:number){
  return Math.abs(side)<1.01+r&&Math.abs(ahead)<2.29+r
 }
 export function nearCar(s:State,p:Hero){
- if(!p.grounded||p.wall||p.y>.15||p.rope||p.dodge||s.carrier===p.id||p.car>=0)return -1
+ if(!p.grounded||p.wall||p.y>.15||p.rope||p.dodge||p.car>=0)return -1
  let closest=5.1,target=-1
  s.cars.forEach((c,n)=>{
   if(c.owner||Math.abs(c.x-p.x)>5.1||Math.abs(c.z-p.z)>5.1)return
@@ -39,8 +39,8 @@ export function nearCar(s:State,p:Hero){
  })
  return target
 }
-function exitSide(s:State,c:Car,solid:Solid){
- for(const side of [-1,1]){
+function exitSide(s:State,c:Car,solid:Solid,preferred=0){
+ for(const side of preferred?[preferred]:[-1,1]){
   const p=carPoint(c,side*1.9,0)
   if(!solid(p.x,p.z,.48)&&!s.cars.some(a=>a!==c&&fits(a,p,.48)))return side
  }
@@ -51,11 +51,28 @@ function align(p:Hero,c:Car,offset:number,ahead:number,face:number){
 }
 export function abandon(s:State,p:Hero){
  const c=s.cars[p.car]
- if(c&&c.owner===p.id){c.owner='';c.speed=c.stage=c.age=c.turn=c.door=0}
+ if(c&&c.owner===p.id){c.owner='';c.passenger=c.speed=c.stage=c.age=c.turn=c.door=0}
  p.car=-1;p.seated=0
 }
 type Solid=(x:number,z:number,margin:number)=>boolean
-// Stages 1–3 reserve a single seat while opening the door, driving and exiting.
+// A single owner reserves the car throughout the rescue. The passenger blend
+// runs from the hero's arms (0) to the right seat (1), including on remote peers.
+export const LOAD=4,UNLOAD=5
+export const gripStart=.84
+export const gripEnd=1.78
+export const transferDuration=1.74
+export const carBlend=(t:number,start:number,end:number)=>ease((t-start)/(end-start))
+export function grip(c:Car){
+ return c.stage===1&&c.exchange?carBlend(c.age,.49,.81)*(1-carBlend(c.age,gripEnd,gripEnd+.21)):0
+}
+function begin(c:Car,stage:number,side:number){
+ c.stage=stage;c.side=side;c.age=c.door=0
+}
+export function canOpen(s:State,c:Car,solid:Solid,rescue:boolean){
+ if(!rescue&&!c.npc)return !!exitSide(s,c,solid)
+ if(!exitSide(s,c,solid,-1))return false
+ return !rescue||!!exitSide(s,c,solid,1)
+}
 export function interact(s:State,p:Hero,solid:Solid){
  if(p.car>=0){
   const c=s.cars[p.car]
@@ -66,51 +83,84 @@ export function interact(s:State,p:Hero,solid:Solid){
  }
  const index=nearCar(s,p)
  if(index<0)return
- const c=s.cars[index],side=exitSide(s,c,solid)
- if(!side)return
- c.exchange=c.npc;c.owner=p.id;c.stage=1;c.age=0;c.side=side
+ const c=s.cars[index],rescue=s.carrier===p.id
+ if(!canOpen(s,c,solid,rescue))return
+ c.exchange=c.npc;c.owner=p.id
+ begin(c,rescue?LOAD:1,rescue?1:exitSide(s,c,solid))
  c.speed=0;c.turn=0;c.brake=true
- p.car=index;p.seated=0;p.opponent=-1;p.hit=p.guard=p.punch=p.closing=p.attackQueue=p.flip=p.land=0
+ p.car=index;p.seated=0;p.opponent=p.shot=-1;p.webCD=0;p.hit=p.guard=p.punch=p.closing=p.attackQueue=p.flip=p.land=0
  p.v.x=p.v.y=p.v.z=0
 }
-function board(c:Car,p:Hero,dt:number){
+// Route around the nearest bumper. Do not cut through the cabin on a side change.
+function approachDoor(c:Car,p:Hero,dt:number){
+ if(c.age)return true
  const {side,ahead}=relative(c,p)
- const offset=c.side*1.68
- // Walk around the closest bumper before going to the door.
- const crossing=side*c.side<1.32
- let u=offset,v=.02
- if(crossing){
-  v=ahead>=0?2.75:-2.75
-  if(Math.abs(ahead)<2.64&&side*c.side<-.98)u=-offset
+ let u=c.side*1.68,v=-.27
+ if(side*c.side<1.36){
+  v=ahead>0?2.95:-2.95
+  if(Math.abs(ahead)<2.84&&side*c.side<-.99)u=-u
  }
- const dx=u-side,dz=v-ahead,d=Math.hypot(dx,dz),step=Math.min(1,dt*5.9/Math.max(.01,d))
- if(!c.age&&(d>.035||crossing)){
+ const dx=u-side,dz=v-ahead,d=Math.hypot(dx,dz)
+ if(d>.035){
+  const speed=c.stage===LOAD?3.9:5.6
+  const step=Math.min(1,dt*speed/d)
   const goal=carPoint(c,u,v)
-  align(p,c,side+step*dx,ahead+step*dz,Math.atan2(goal.x-p.x,p.z-goal.z))
-  p.step+=dt*11;p.v.x=(goal.x-p.x)/Math.max(.16,d)*5.9;p.v.z=(goal.z-p.z)/Math.max(.16,d)*5.9
-  return
+  p.v.x=(goal.x-p.x)/d*speed;p.v.z=(goal.z-p.z)/d*speed
+  align(p,c,side+step*dx,ahead+step*dz,Math.atan2(p.v.x,-p.v.z))
+  p.step+=dt*speed*2.3
+  return false
  }
  p.v.x=p.v.z=0
+ return true
+}
+function transfer(c:Car,p:Hero,dt:number){
+ if(!approachDoor(c,p,dt))return
  c.age+=dt
- if(c.npc&&c.age>=.38){c.npc=false;c.away=.001;c.walkX=c.x;c.walkZ=c.z;c.walkYaw=c.yaw}
- const time=c.age-(c.exchange?.99:.36)
- c.door=ease(c.age/.31)*(1-ease((time-.52)/.32))
- p.seated=ease(time/.55)
- align(p,c,offset+(-.42-offset)*p.seated,.02+.07*p.seated,c.yaw-c.side*Math.PI/2*(1-p.seated))
- if(time>=.86){c.stage=2;c.age=0;c.door=0}
+ // Unloading follows the same curved path in reverse, with both feet planted.
+ const t=c.stage===LOAD?c.age:transferDuration-c.age
+ c.door=carBlend(t,.05,.44)*(1-carBlend(t,1.33,1.72))
+ c.passenger=carBlend(t,.48,1.31)
+ const lean=Math.sin(c.passenger*Math.PI)
+ align(p,c,1.68-.28*lean,-.27+.22*lean,c.yaw-1.35)
+ if(c.age>=transferDuration){
+  if(c.stage===LOAD){c.passenger=1;begin(c,1,-1)}
+  else {c.passenger=0;return true}
+ }
+ return false
+}
+function board(c:Car,p:Hero,dt:number){
+ if(!approachDoor(c,p,dt))return
+ c.age+=dt
+ if(c.npc&&c.age>=gripStart){
+  c.npc=false;c.away=.001;c.walkX=c.x;c.walkZ=c.z;c.walkYaw=c.yaw
+ }
+ const time=c.age-(c.exchange?2.12:.46)
+ const close=c.exchange?carBlend(c.age,.38,.82):0
+ const pull=c.exchange?carBlend(c.age,gripStart,gripEnd):0
+ const reset=c.exchange?carBlend(c.age,gripEnd,2.22):0
+ const reach=close-pull,retreat=pull-reset
+ c.door=carBlend(c.age,.03,.41)*(1-carBlend(time,.54,.89))
+ p.seated=carBlend(time,0,.59)
+ const offset=c.side*(1.68-.44*reach+.73*retreat)
+ const along=-.27+.28*reach-.52*retreat
+ align(p,c,offset+(-.42-offset)*p.seated,along+(.09-along)*p.seated,
+  c.yaw-c.side*(1.33-.26*retreat)*(1-p.seated))
+ if(time>=.89)begin(c,2,-1)
 }
 function leave(s:State,c:Car,p:Hero,solid:Solid,dt:number){
- c.brake=true;c.speed=approach(c.speed,0,dt*21)
- if(c.speed){drive(s,c,p,0,0,true,solid,dt);return}
+ c.brake=true
+ if(Math.abs(c.speed)>.01){drive(s,c,p,0,0,true,solid,dt);return}
+ c.speed=0
  if(!c.age){
-  const side=exitSide(s,c,solid)
-  if(!side){c.stage=2;return}
+  const side=exitSide(s,c,solid,c.passenger?-1:0)
+  if(!side||c.passenger&&!exitSide(s,c,solid,1)){c.stage=2;return}
   c.side=side
  }
  c.age+=dt
  c.door=ease(c.age/.28)*(1-ease((c.age-.75)/.32))
  p.seated=1-ease((c.age-.21)/.55)
  align(p,c,-.42*p.seated+c.side*1.83*(1-p.seated),.09*p.seated,c.yaw+c.side*Math.PI/2*(1-p.seated))
+ if(c.age>1.08&&c.passenger){begin(c,UNLOAD,1);return}
  if(c.age>1.08){abandon(s,p);p.face=c.yaw;p.heading=c.yaw}
 }
 function blocked(s:State,c:Car,solid:Solid){
@@ -126,6 +176,15 @@ function blocked(s:State,c:Car,solid:Solid){
   s.enemies.some(e=>!e.dead&&e.y<1.44&&fits(c,e,.26))
 }
 function drive(s:State,c:Car,p:Hero,gas:number,x:number,braking:boolean,solid:Solid,dt:number){
+ // Ease down to walking speed only on a direct approach to the rescue bay.
+ if(s.bay&&s.carrier===p.id&&gas>0){
+  const q=relative(c,s.bay)
+  if(Math.abs(q.side)<5&&q.ahead>0&&q.ahead<37){
+   const limit=Math.sqrt(Math.max(4,26*(q.ahead-1)))
+   if(c.speed>limit)braking=true
+   else gas=Math.min(gas,limit/30)
+  }
+ }
  const reversing=gas*c.speed<-.02
  c.brake=braking||reversing
  const accel=c.brake?19:gas?8.8:3.6
@@ -170,7 +229,10 @@ export function vehicles(s:State,inputs:Map<string,Input>,solid:Solid,dt:number)
   const p=c.owner?s.players.find(p=>p.id===c.owner):null
   if(!p){if(c.npc)cruise(s,c,n,dt);return}
   const i=inputs.get(p.id)||p.last
-  if(c.stage===1)board(c,p,dt)
+  if(c.stage===LOAD||c.stage===UNLOAD){
+   if(transfer(c,p,dt))abandon(s,p)
+  }
+  else if(c.stage===1)board(c,p,dt)
   else if(c.stage===2)drive(s,c,p,clamp(i.z,-1,1),clamp(i.x,-1,1),i.brake,solid,dt)
   else leave(s,c,p,solid,dt)
  })
