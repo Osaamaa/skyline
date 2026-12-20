@@ -2,7 +2,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {rig} from './rig'
 import {clamp,defaults,hero} from './sim'
-import {type Car,carBlend,grip,gripStart,gripEnd,LOAD,UNLOAD} from './motor'
+import {type Car,carBlend,grip,gripStart,gripEnd} from './motor'
 
 // All vehicles use the same local frame. Forward is -Z and the axles are 2.72 m apart.
 function coachwork(){
@@ -211,36 +211,8 @@ export function traffic(scene:T.Scene,env:T.Texture){
  }
 }
 export function boardingMotion(c:Car,collar?:[T.Vector3,T.Vector3]){
- const load=c.stage===LOAD||c.stage===UNLOAD
  const pulling=grip(c)
  const reaching=c.stage===1&&c.exchange?carBlend(c.age,.32,.71)*(1-carBlend(c.age,.91,1.74)):0
- const bend=load?.71*Math.sin(Math.PI*c.passenger):reaching*.88+pulling*.11
+ const bend=reaching*.88+pulling*.11
  return {bend,pull:pulling,collar,duck:c.stage===1||c.stage===3?.75*Math.sin(Math.PI*carBlend(c.age,c.stage===3?.22:c.exchange?2.12:.46,c.stage===3?.76:c.exchange?2.71:1.05)):0}
-}
-const up=new T.Vector3(0,1,0)
-const seatPos=new T.Vector3(),seatRot=new T.Quaternion()
-// The seat and the hero's carry socket are in different frames. Interpolate
-// their full world transforms, matching both endpoints even on a turning car.
-export function passengerPose(scene:T.Scene,civilian:ReturnType<typeof rig>,carrier:ReturnType<typeof rig>,car:Car|undefined,rendered:{pos:T.Vector3,angle:number}|undefined,t:number){
- const seat=car?.passenger||0
- if(!seat||!rendered){
-  if(civilian.root.parent!==carrier.socket)carrier.socket.add(civilian.root)
-  civilian.root.position.set(0,0,0);civilian.root.quaternion.identity()
-  civilian.pose(t,undefined,false,true)
-  return
- }
- if(civilian.root.parent!==scene)scene.add(civilian.root)
- const {pos,angle}=rendered
- seatRot.setFromAxisAngle(up,-angle)
- seatPos.set(.42,.042,-.07).applyQuaternion(seatRot).add(pos)
- const moving=Math.sin(seat*Math.PI)
- const {root}=civilian
- carrier.socket.getWorldPosition(root.position)
- carrier.socket.getWorldQuaternion(root.quaternion)
- root.position.lerp(seatPos,seat)
- root.position.y-=moving*.055
- root.position.z+=moving*.13*Math.cos(angle)
- root.position.x-=moving*.13*Math.sin(angle)
- root.quaternion.slerp(seatRot,seat)
- civilian.pose(t,undefined,false,seat<1,undefined,undefined,undefined,{passenger:seat,duck:moving*.81})
 }

@@ -6,6 +6,21 @@ const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const group=(parent:T.Object3D,x=0,y=0,z=0)=>{
  const g=new T.Group();parent.add(g);g.position.set(x,y,z);return g
 }
+// A cycle starts with the foot landing ahead, followed by toe-off,
+// heel recovery under the pelvis, knee drive and forward extension.
+const gait=[
+ [.385,.103,.08],[.03,.089,0],[-.322,.122,-.15],[-.566,.31,-.79],
+ [-.58,.558,-1.07],[-.36,.694,-1.14],[-.092,.642,-.86],[.16,.52,-.53],
+ [.388,.397,-.22],[.553,.306,-.06],[.593,.245,.12],[.528,.178,.15]
+]
+function gaitAt(phase:number){
+ const u=(phase/(2*Math.PI)%1+1)%1*gait.length,k=Math.floor(u),a=u-k
+ const sample=(n:number)=>gait[(k+n+gait.length)%gait.length]
+ return sample(0).map((v,j)=>{
+  const next=sample(1)[j],m=(next-sample(-1)[j])*.5,n=(sample(2)[j]-v)*.5
+  return v+a*(m+a*(3*(next-v)-2*m-n+a*(2*(v-next)+m+n)))
+ })
+}
 export function clear(scene:T.Object3D){
  const seen=new Set()
  scene.traverse(o=>{
@@ -288,13 +303,13 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   const low=e?.pin&&e.pin.y<e.y+.5?pinned:0
   const injured=hit*ease((.39-hit)*14)*.8
   const seated=motion.passenger??h?.seated??0
-  const bob=held?0:breath*.004-Math.abs(Math.cos(phase))*run*.048-guarded*(.045+Math.cos(t*9)*.012+load*.035)
+  const bob=held?0:breath*.004-run*(.062+.063*Math.cos(2*phase-1.04))-guarded*(.045+Math.cos(t*9)*.012+load*.035)
   body.position.set(0,.977+bob-bend-.83*fall-.44*low-.145*lowStrike-.466*seated,0)
   body.rotation.set(held?.015:fall*1.46+injured+flight*(-.31+.43*suspended),0,h?.dodge?-.25:-lean*.72)
   if(h?.flip)body.rotation.x-=Math.PI*2*ease(1-h.flip/.56)
-  const twist=carrying||held?0:Math.cos(phase)*run*.22+guarded*(.17+punchSide*(strike*.61-load*.41))+injured*.69+lean*.31
-  chest.rotation.set(held?0:carrying?.085:-run*.25-bend*1.6-guarded*(.10+.21*strike-.13*load)+kick*.55-low*.54-lowStrike*.39,twist,held?.08:0)
-  head.rotation.set(held?.25:run*.2-.075+injured+strike*.16,held?-.49:Math.sin(t*.84)*.13-twist*.61,held?.22:0)
+  const twist=carrying||held?0:Math.cos(phase+.36)*run*.135+guarded*(.17+punchSide*(strike*.61-load*.41))+injured*.69+lean*.31
+  chest.rotation.set(held?0:carrying?.085:-run*.17-bend*1.6-guarded*(.10+.21*strike-.13*load)+kick*.55-low*.54-lowStrike*.39,twist,held?.08:0)
+  head.rotation.set(held?.25:run*.14-.075+injured+strike*.16,held?-.49:Math.sin(t*.84)*.13-twist*.61,held?.22:0)
   chest.rotation.x+=seated*.12
   const climb=h?.wall?1-ease((h.ledge-.51)/.46):0
   const crouch=motion.bend||0,duck=motion.duck||0,grip=motion.pull||0
@@ -321,12 +336,22 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   if(civil&&!held){body.position.x=.017*Math.sin(t*1.6);head.rotation.x=.06+.085*Math.sin(t*1.7);head.rotation.y=.24*Math.sin(t*1.09)}
   for(const l of limbs){
    const {arm,elbow,hand,leg,knee,ankle,s}=l
-   const cycle=s*sway,fold=Math.max(0,s*Math.cos(phase))
-   leg.rotation.set(run*cycle*.89+bend*2.9,0,.054*s)
-   knee.rotation.x=-.07-run*fold*1.45-bend*5.7
-   ankle.rotation.x=.055+run*fold*.46+bend*2.8
-   arm.rotation.set(-run*cycle*.87-.17,0,s*(.105+breath*.015))
-   elbow.rotation.set(.27+run*1.02,0,0);hand.rotation.set(0,0,0)
+   // Wall IK rotates all axes. Reset the entire chain for each new pose.
+   const stride=phase+(s===1?0:Math.PI),swingArm=Math.cos(stride+.61)
+   leg.rotation.set(bend*2.9,0,.054*s)
+   knee.rotation.set(-.07-bend*5.7,0,0)
+   ankle.rotation.set(.055+bend*2.8,0,0)
+   if(run>0&&!seated){
+    const [forward,height,pitch]=gaitAt(stride)
+    const y=body.position.y-height
+    const angle=Math.atan2(forward,y)
+    const flex=Math.acos(clamp(Math.hypot(y,forward)/.888,.05,.999))
+    leg.rotation.x+=run*(angle+flex)
+    knee.rotation.x+=run*(.07-2*flex)
+    ankle.rotation.x+=run*(pitch-angle+flex-.055)
+   }
+   arm.rotation.set(-.16-run*(.18+.71*swingArm),0,s*(.105+breath*.015+.05*run))
+   elbow.rotation.set(.27+run*(.98-.21*swingArm),0,0);hand.rotation.set(0,0,0)
    if(air){
     const rising=clamp(h.v.y/14,-1,1)
     leg.rotation.x=(s>0?.70:-.24)+.42*rising-flight*.27+lean*s*.44

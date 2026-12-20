@@ -6,7 +6,7 @@ export type Point={x:number,y:number,z:number}
 export const point=(x=0,y=0,z=0)=>({x,y,z})
 export const clamp=(v:number,l:number,h:number)=>Math.min(h,Math.max(l,v))
 export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
-export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,car:0,brake:false,jump:0,dodge:0,attack:0,power:0,rescue:0})
+export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,car:0,brake:false,jump:0,dodge:0,attack:0,power:0})
 export type Input=ReturnType<typeof controls>
 export function random(seed:number){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
 let rand=random(62)
@@ -19,23 +19,34 @@ for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
  const h=i===0&&j===0?32:Math.round(19+rand()**1.4*102)
  buildings.push({...point(x,i===0&&j===-2?26:i===1&&j===-1?76:h,z),w:14+rand()*4,d:14+rand()*4})
 }
+export const lakes=[point(-52,0,-52),point(104,0,-156),point(-260,0,104),point(260,0,208),point(0,0,260)]
+for(const lake of lakes){
+ const index=buildings.findIndex(b=>b.x===lake.x&&b.z===lake.z)
+ if(index>=0)buildings.splice(index,1)
+}
+for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
+ if(Math.max(Math.abs(i),Math.abs(j))<=4)continue
+ const x=i*52,z=j*52
+ if(lakes.some(l=>l.x===x&&l.z===z))continue
+ if((i*3+j*7)%13===0){parks.push(point(x,0,z));continue}
+ buildings.push({...point(x,Math.round(15+rand()**1.8*67),z),w:13+rand()*4,d:13+rand()*4})
+}
+export function district(x:number,z:number){
+ const n=lakes.findIndex(l=>Math.hypot(x-l.x,z-l.z)<40)
+ return n>=0?['Willow Lake','Mirror Lake','Westmere','Juniper Lake','South Basin'][n]:
+ z<-204?'North Heights':x<-204?'West End':x>204?'East Market':z>204?'Southbank':'Downtown'
+}
+export function lakeFloor(x:number,z:number){
+ for(const l of lakes){
+  const dx=x-l.x,dz=z-l.z
+  if(Math.abs(dx)<1.55)continue
+  const r=Math.hypot(dx/17,dz/15)
+  if(r<1)return -Math.min(.68,(1-r)*4,(Math.abs(dx)-1.55)*.6)
+ }
+ return 0
+}
 export function ground(x:number,z:number,margin=0){return buildings.find(b=>Math.abs(x-b.x)<b.w+margin&&Math.abs(z-b.z)<b.d+margin)}
 export const start=point(0,32,4)
-const sites=[point(-1.45,32,-6),...buildings.filter(b=>b.y<53&&Math.abs(b.x)+Math.abs(b.z)<=182&&b.y!==32)]
-export const refuge=(s:State)=>parks[s.street&&!s.round?1:(s.round+2)%parks.length]
-const firstStreet=point(-30.24,0,-7.15)
-export function startStreet(s:State){
- s.street=true;s.woman={...firstStreet}
-}
-export function destination(s:State){return s.bay||refuge(s)}
-function curb(s:State,p:Hero){
- // The lawns are pedestrian only. Keep a fixed curbside entrance while driving.
- const park=refuge(s)
- const entrances=[point(park.x+23.4,0,park.z),point(park.x-23.4,0,park.z),
-  point(park.x,0,park.z+23.4),point(park.x,0,park.z-23.4)]
- if(s.street&&!s.round)return entrances[0]
- return entrances.reduce((a,b)=>dist(a,p)<dist(b,p)?a:b)
-}
 export function hero(id:string,look:Look,slot=0){
  return {...start,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,facade:-1,climbPhase:0,climbU:0,climbV:1,wallKey:0,ledge:0,regrip:0,rope:null as Point|null,length:0,
   tension:0,arc:0,heading:0,bank:0,lean:0,tower:-1,links:0,latchDelay:0,coyote:.11,jumpBuffer:0,flipped:false,webCD:0,shot:-1,attackQueue:0,opponent:-1,closing:0,guard:0,impact:0,hits:0,spent:false,flip:0,dodge:0,hit:0,cd:0,punch:0,combo:0,land:0,step:0,last:controls(),cool:0}
@@ -46,16 +57,9 @@ function foe(i:number){
  return {...point(x,y,z),home:point(x,y,z),pin:null as Point|null,from:point(),variant:i%3,pace:0,guard:0,wind:0,stagger:0,blow:0,target:"",hp:90,face:0,step:0,hit:0,trap:0,attack:0,dead:0}
 }
 export type Enemy=ReturnType<typeof foe>
-export function initial(){return {street:false,bay:null as Point|null,cars:fleet(),players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),woman:{...sites[0]},carrier:'',round:0,time:0}}
+export function initial(){return {cars:fleet(),players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),time:0}}
 export type State=ReturnType<typeof initial>
-export function action(s:State,p:Hero){
- if(p.car>=0)return ''
- if(s.carrier===p.id)return (dist(p,destination(s))<6||dist(p,refuge(s))<6)&&p.grounded?'Deliver':''
- if(!s.carrier&&p.grounded&&dist(p,s.woman)<3)return 'Rescue'
- return ''
-}
-export function drop(s:State){s.carrier='';s.bay=null;s.woman={...(s.street&&!s.round?firstStreet:sites[s.round%sites.length])}}
-export function remove(s:State,id:string){const p=s.players.find(p=>p.id===id);if(p)abandon(s,p);if(s.carrier===id)drop(s);s.players=s.players.filter(p=>p.id!==id)}
+export function remove(s:State,id:string){const p=s.players.find(p=>p.id===id);if(p)abandon(s,p);s.players=s.players.filter(p=>p.id!==id)}
 
 // Intersect a segment with each building's three slabs. Endpoints can touch the facade.
 export function visible(a:Point,b:Point){
@@ -214,7 +218,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
  const wasGrounded=p.grounded
  const v=p.v,old=p.last,fx=Math.sin(i.yaw),fz=-Math.cos(i.yaw)
  const len=Math.max(1,Math.hypot(i.x,i.z)),x=(-fz*i.x+fx*i.z)/len,z=(fx*i.x+fz*i.z)/len
- const speed=(p.punch&&p.opponent>=0)||p.closing?0:carrying?8.7:11.5,dir=Math.hypot(x,z),dx=dir?x/dir:fx,dz=dir?z/dir:fz
+ const speed=(p.punch&&p.opponent>=0)||p.closing?0:p.y<-.05?3.6:carrying?8.7:9.6,dir=Math.hypot(x,z),dx=dir?x/dir:fx,dz=dir?z/dir:fz
  for(const k of ['regrip','flip','dodge','hit','cd','punch','land','cool','latchDelay','webCD','jumpBuffer','attackQueue','guard','impact'] as const)p[k]=Math.max(0,p[k]-dt)
  if(p.grounded||p.wall){p.coyote=.115;p.flipped=false}
  else p.coyote=Math.max(0,p.coyote-dt)
@@ -246,7 +250,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
   p.heading=Math.atan2(dx,-dz);p.bank=0
  }
  if(!i.swing&&p.rope)detach(p,0)
- const atLimit=(p.x*dx>0&&Math.abs(p.x)>230&&Math.abs(dx)>.62)||(p.z*dz>0&&Math.abs(p.z)>230&&Math.abs(dz)>.62)
+ const atLimit=(p.x*dx>0&&Math.abs(p.x)>334&&Math.abs(dx)>.62)||(p.z*dz>0&&Math.abs(p.z)>334&&Math.abs(dz)>.62)
  if(i.swing&&p.grounded&&!p.latchDelay&&!p.wall&&!atLimit){
   // A surface launch is the only time a swing adds takeoff speed directly.
   const impulse=Math.max(0,13-v.x*dx-v.z*dz)
@@ -286,13 +290,13 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
  }
  // Bleed off outward speed over the last stretch of the waterfront.
  for(const axis of ['x','z'] as const){
-  if(pos[axis]*v[axis]>0&&Math.abs(pos[axis])>220){
-   const limit=Math.max(0,242-Math.abs(pos[axis]))*1.65
+  if(pos[axis]*v[axis]>0&&Math.abs(pos[axis])>324){
+   const limit=Math.max(0,346-Math.abs(pos[axis]))*1.65
    v[axis]=clamp(v[axis],-limit,limit)
   }
  }
- p.x=clamp(pos.x,-242,242);p.z=clamp(pos.z,-242,242)
- const floor=ground(p.x,p.z,.379)?.y||0
+ p.x=clamp(pos.x,-346,346);p.z=clamp(pos.z,-346,346)
+ const floor=ground(p.x,p.z,.379)?.y??lakeFloor(p.x,p.z)
  if(pos.y<=floor){
   if(!p.grounded&&v.y<-5)p.land=.23
   pos.y=floor;p.flip=0;v.y=0;p.grounded=true
@@ -303,7 +307,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
   else if(!p.grounded&&Math.hypot(v.x,v.z)>1)p.face=Math.atan2(v.x,-v.z)
  }
  p.y=pos.y
- p.step+=dt*(p.wall?13:Math.min(17,Math.hypot(v.x,v.z)*1.58))
+ p.step+=dt*(p.wall?13:Math.min(13.8,Math.hypot(v.x,v.z)*2.12))
 }
 
 // Choosing a target is shared by the HUD and the authoritative room simulation.
@@ -353,7 +357,7 @@ function stepTo(a:Point,b:Point,space:number,max:number){
  if(d<.001)return
  const step=clamp(d-space,-max,max)/d
  const x=a.x+step*dx,z=a.z+step*dz
- if(!blocked(x,z,a.y)&&Math.abs(x)<242&&Math.abs(z)<242){a.x=x;a.z=z}
+ if(!blocked(x,z,a.y)&&Math.abs(x)<346&&Math.abs(z)<346){a.x=x;a.z=z}
 }
 function damage(p:Hero,e:Enemy,power:boolean){
  e.hp-=e.trap?90:power?55:p.combo===0?42:32
@@ -364,7 +368,7 @@ function damage(p:Hero,e:Enemy,power:boolean){
  if(e.hp<=0){e.dead=23;e.trap=0;p.score+=100}
 }
 function melee(s:State,p:Hero,i:Input,dt:number){
- if(!p.grounded||p.wall||p.dodge||p.rope||s.carrier===p.id||p.webCD>.61){
+ if(!p.grounded||p.wall||p.dodge||p.rope||p.webCD>.61){
   p.attackQueue=p.closing=p.punch=p.guard=0;p.opponent=-1;return
  }
  if(i.attack!==p.last.attack)p.attackQueue=.33
@@ -415,16 +419,10 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
   const i=inputs.get(p.id)||p.last
   if(i.car!==p.last.car){
    interact(s,p,solid)
-   if(p.car>=0&&s.carrier===p.id&&!s.bay)s.bay=curb(s,p)
   }
   if(p.car>=0){p.last={...i};continue}
-  const target=action(s,p)
-  move(p,i,dt,s.carrier===p.id)
-  if(i.rescue!==p.last.rescue){
-   if(target==='Rescue'){s.carrier=p.id;p.dodge=p.flip=p.punch=0}
-   else if(target==='Deliver'){p.score+=500;s.round++;drop(s)}
-  }
-  if(i.web!==p.last.web&&!p.webCD&&!(s.carrier===p.id&&p.rope)){
+  move(p,i,dt,false)
+  if(i.web!==p.last.web&&!p.webCD){
    p.shot=webTarget(s,p,i.yaw,i.aim)
    if(p.shot>=0){
     const e=s.enemies[p.shot]
@@ -486,12 +484,12 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
    }
    if(e.wind===0){
     const p=s.players.find(p=>p.car<0&&p.id===e.target)
-    if(p&&dist(p,e)<=.94&&clearStrike(p,e)&&!p.dodge&&!p.hit&&!(p.id===s.carrier&&dist(p,destination(s))<6)){p.hp-=12;p.hit=.48}
+    if(p&&dist(p,e)<=.94&&clearStrike(p,e)&&!p.dodge&&!p.hit){p.hp-=12;p.hit=.48}
     e.attack=1.35
    }
    return
   }
-  const p=s.players.filter(p=>p.car<0&&Math.abs(p.y-e.y)<2.5&&!(p.id===s.carrier&&dist(p,destination(s))<6)).sort((a,b)=>dist(e,a)-dist(e,b))[0]
+  const p=s.players.filter(p=>p.car<0&&Math.abs(p.y-e.y)<2.5).sort((a,b)=>dist(e,a)-dist(e,b))[0]
   const d=p?dist(e,p):Infinity,chase=p&&d<(e.y?9:21)
   const t=chase?p:point(e.home.x+Math.sin(s.time*.65+n)*2,0,e.home.z+Math.cos(s.time*.54+n)*1.6)
   const angle=Math.atan2(t.x-e.x,e.z-t.z)
@@ -515,17 +513,14 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
  clearLane(s,solid)
  for(const p of s.players)if(p.hp<=0){
   abandon(s,p)
-  const rescueFailed=s.carrier===p.id
-  if(rescueFailed)drop(s)
-  if(rescueFailed&&s.woman.y===0){Object.assign(p,hero(p.id,p.look),{...point(-28.6,0,-6),score:p.score,cool:1,last:{...p.last}});continue}
-  const b=rescueFailed?ground(s.woman.x,s.woman.z)!:buildings.reduce((a,b)=>dist(a,p)<dist(b,p)?a:b)
-  Object.assign(p,hero(p.id,p.look),{x:b.x,y:b.y,z:rescueFailed?s.woman.z+4:b.z,score:p.score,cool:1,last:{...p.last}})
+  const b=buildings.reduce((a,b)=>dist(a,p)<dist(b,p)?a:b)
+  Object.assign(p,hero(p.id,p.look),{x:b.x,y:b.y,z:b.z,score:p.score,cool:1,last:{...p.last}})
  }
 }
 function blocked(x:number,z:number,y:number){return (ground(x,z,y?-.7:.34)?.y||0)!==y}
 function solid(x:number,z:number,margin:number){
- if(Math.abs(x)+margin>242||Math.abs(z)+margin>242)return true
+ if(Math.abs(x)+margin>346||Math.abs(z)+margin>346)return true
  if(ground(x,z,margin+.42))return true
  // Keep tires off the lawns and tree beds.
- return parks.some(p=>Math.abs(p.x-x)<19+margin&&Math.abs(p.z-z)<19+margin)
+ return lakes.some(l=>Math.abs(l.x-x)<19+margin&&Math.abs(l.z-z)<19+margin)||parks.some(p=>Math.abs(p.x-x)<19+margin&&Math.abs(p.z-z)<19+margin)
 }

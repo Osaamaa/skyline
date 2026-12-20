@@ -1,5 +1,6 @@
+import {streets,pedestrians} from './streets'
 import * as T from 'three'
-import {buildings,parks,random} from './sim'
+import {buildings,parks,random,lakes} from './sim'
 function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h
  paint(canvas.getContext('2d')!)
@@ -9,7 +10,7 @@ function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
 const sunDir=new T.Vector3(-.183,.177,-1).normalize()
 export function city(scene:T.Scene){
  const rand=random(891),cube=new T.BoxGeometry()
- scene.fog=new T.FogExp2(0xebb399,.0038)
+ scene.fog=new T.FogExp2(0xebb399,.0032)
  const sky=new T.Mesh(new T.SphereGeometry(1100,48,32),new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,uniforms:{sun:{value:sunDir}},
   vertexShader:'varying vec3 v; void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -61,7 +62,7 @@ export function city(scene:T.Scene){
  for(const b of buildings){
   const {x,y,z,w,d}=b
   const j=y<45?(rand()<.55?1:2):rand()<.55?0:3
-  sides[j].push([x,y/2-.08,z,w*2,y-.16,d*2,'#ffffff'])
+  sides[j].push([x,y/2-.08,z,w*2-.05,y-.16,d*2-.05,'#ffffff'])
   roofs.push([x,y-.09,z,w*2+.5,.18,d*2+.5,'#ebded1'])
   for(const s of [-1,1]){
    box(x,y-.41,z+s*d,w*2+.5,.43,.36,'#50535e');box(x+s*w,y-.41,z,.36,.43,d*2+.5,'#50535e')
@@ -80,16 +81,13 @@ export function city(scene:T.Scene){
     box(x+edge*(w-1.7),y+.015,z,.075,.02,d*2-3.4,l)
     box(x,y+.015,z+edge*(d-1.7),w*2-3.4,.02,.075,l)
    }
-   box(x+edge*(w+.12),1.4,z,.42,2.8,4.5,'#1f2c40')
-   for(let i=-2;i<=2;i++)box(x+edge*(w+.36),1.5,z+i*1.1,.07,3,.08,'#655450')
-   box(x+edge*(w+.82),3.14,z,1.9,.25,6,'#353543')
-   box(x+edge*(w+1.78),3.15,z,.04,.09,5.72,'#ffc788')
+
   }
   if(y>87){box(x,y+2,z,8,4,8,'#54556a');box(x,y+9,z,.32,15,.32,'#47424e');box(x,y+16.6,z,.5,.4,.5,'#ff4229')}
  }
  for(let i=0;i<230;i++){
-  const x=rand()*900-450,z=rand()*900-450
-  if(Math.abs(x)<275&&Math.abs(z)<275)continue
+  const x=rand()*1150-575,z=rand()*1150-575
+  if(Math.abs(x)<382&&Math.abs(z)<382)continue
   const h=20+rand()*135
   sides[i%5].push([x,h/2,z,15+rand()*26,h,18+rand()*21,'#b7b5bf'])
  }
@@ -102,25 +100,41 @@ export function city(scene:T.Scene){
     vec2 cell=vec2(${(tile%2)*.5},${tile<2?.5:0});
     vec2 design=vec2(vMapUv.x,fract(worldV.y/${tile===3?'24.0':'32.0'}));
     vec4 paint=texture2D(map,cell+.003+design*.494);
-    diffuseColor*=paint;
+    float height=fract(worldV.y*.25);
+    float bays=max(1.,floor(instanceWidth/3.8+.5));
+    vec2 pane=vec2(fract(vMapUv.x*bays),height);
+    float glass=step(.092,pane.x)*step(pane.x,.908)*step(.16,pane.y)*step(pane.y,.91);
+    float shine=fract(sin(dot(floor(vec2(vMapUv.x*bays,worldV.y*.25)),vec2(17.11,91.7)))*758.3);
+    vec3 tint=mix(vec3(.06,.105,.165),vec3(.49,.31,.185),step(.85,shine));
+    vec3 glazing=mix(paint.rgb,tint,.51)*(.8+.45*pane.y);
+    if(abs(pane.x-.5)<.012||abs(pane.y-.72)<.011)glazing=vec3(.045,.052,.064);
+    vec3 frame=mix(paint.rgb,vec3(.25,.238,.225),.48);
+    if(pane.y<.11)frame*=.56;
+    diffuseColor.rgb*=mix(frame,glazing,glass);
     diffuseColor.rgb*=mix(.58,1.07,smoothstep(0.,48.,worldV.y));
     `)
    shader.uniforms.city={value:reflection}
-   shader.vertexShader='varying vec3 worldV;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nworldV = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;')
-   shader.fragmentShader='varying vec3 worldV; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   shader.vertexShader='varying vec3 worldV; varying float instanceWidth;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ninstanceWidth=length(instanceMatrix*vec4(normal.z,0.,normal.x,0.)); worldV = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;')
+   shader.fragmentShader='varying vec3 worldV; varying float instanceWidth; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 rd=reflect(normalize(worldV-cameraPosition),inverseTransformDirection(normal,viewMatrix));
     vec2 coords=vec2(atan(rd.z,rd.x)*.15915+.5,rd.y*.5+.5);
-    outgoingLight+=texture2D(city,coords).rgb*(.045+.09*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.));
+    outgoingLight+=texture2D(city,coords).rgb*glass*(.18+.32*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.));
     #include <opaque_fragment>`)
   }
   batch(a,cube,m)
  })
  batch(roofs,cube,new T.MeshLambertMaterial({map:concrete}))
- box(0,-.26,0,490,.48,490,'#353645')
+ const ripple=streets(scene,box),walk=pedestrians(scene)
  box(0,-1.1,0,1300,1,1300,'#40637e')
- for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){
+ for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++){
   const x=i*52,z=j*52
-  box(x,-.09,z,41,.18,41,'#8a8690')
+  const lake=lakes.some(l=>l.x===x&&l.z===z)
+  if(!lake)box(x,-.26,z,52,.48,52,'#353645')
+  else for(const s of [-1,1]){
+   box(x+s*23.25,-.26,z,5.5,.48,52,'#353645')
+   box(x,-.26,z+s*23.25,41,.48,5.5,'#353645')
+  }
+  if(!lake)box(x,-.09,z,41,.18,41,'#8a8690')
   for(const s of [-1,1]){
    box(x+s*26,.015,z,.12,.015,39,'#ce9751')
    box(x,.015,z+s*26,39,.015,.12,'#ce9751')
@@ -131,6 +145,11 @@ export function city(scene:T.Scene){
    box(x+20,2.7,z+s*15,.12,5.4,.12,'#292d3a')
    box(x+20.6,5.4,z+s*15,1.4,.15,.32,'#ffd68a')
   }
+ }
+ for(const p of lakes)for(const s of [-1,1])for(const k of [-1,1]){
+  const x=p.x+15*k,z=p.z+15*s
+  box(x,2,z,.3,4,.3,'#60463b')
+  for(let j=0;j<14;j++)trees.push([x+rand()*3-1.5,3.5+rand()*2,z+rand()*3-1.5,2,2,2,j%2?'#526534':'#728438'])
  }
  for(const p of parks){
   box(p.x,0,p.z,38,.05,38,'#547344')
@@ -153,11 +172,11 @@ export function city(scene:T.Scene){
   }
  }
  for(const x of [-130,26,130])for(const s of [-1,1]){
-  box(x,-.3,s*308,12,.6,128,'#393e4d')
+  box(x,-.3,s*402,12,.6,128,'#393e4d')
   for(const side of [-1,1]){
-   box(x+5.9*side,.42,s*308,.26,.85,128,'#afb2bf')
-   box(x+5.9*side,13,s*294,1.1,26,1.1,'#974536')
-   for(let j=-12;j<=12;j++)box(x+5.9*side,6,s*294+4*j,.14,Math.max(1,32-Math.abs(j)*2),.14,'#ab6b5b')
+   box(x+5.9*side,.42,s*402,.26,.85,128,'#afb2bf')
+   box(x+5.9*side,13,s*398,1.1,26,1.1,'#974536')
+   for(let j=-12;j<=12;j++)box(x+5.9*side,6,s*398+4*j,.14,Math.max(1,32-Math.abs(j)*2),.14,'#ab6b5b')
   }
  }
  // World-space grain on the paving, roads and park lawns.
@@ -195,6 +214,7 @@ export function city(scene:T.Scene){
  for(const angle of [0,Math.PI/2])batch(trees,foliage.clone().rotateY(angle).rotateX(.12),leaves,false)
  batch(trees,foliage.rotateX(-Math.PI/2),leaves,false)
  return {key,reflection,update(t:number,target:T.Vector3){
+  ripple(t);walk(t,target)
   sky.position.copy(target);key.target.position.copy(target);key.position.copy(target).addScaledVector(sunDir,140)
  }}
 }

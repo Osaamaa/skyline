@@ -38,21 +38,16 @@ try{
  const driver=host.state.players.find(p=>p.id===guest.id)
  Object.assign(driver,{x:-28.6,y:0,z:-6,grounded:true})
  Object.assign(host.state.cars[6],{x:-28.6,z:-9.4,speed:0,wait:2.6})
- host.state.woman={x:-29.6,y:0,z:-6}
- guest.input.rescue++
- await until(()=>guests.every(g=>g.state.carrier===guest.id))
  guest.input.car++
- await until(()=>guests.every(g=>g.state.cars[6].passenger===1&&g.state.bay))
  await until(()=>guests.every(g=>g.state.cars[6].owner===guest.id&&g.state.cars[6].stage===2))
  guest.input.z=1
  await until(()=>guests.every(g=>g.state.cars[6].z> -8))
  guest.input.z=0;guest.input.car++
  await until(()=>guests.every(g=>g.state.cars[6].owner===''&&g.state.players.find(p=>p.id===guest.id).car===-1))
- assert.ok(guests.every(g=>g.state.carrier===guest.id&&g.state.cars[6].passenger===0))
  assert.deepEqual(errors,[])
  host.close()
  await until(()=>errors.length===3)
- console.log('PASS: four simulation clients, targeted pin, chained swings, steering, movement, host and guest specials, guest rescue, passenger boarding, guest driving, unloading, HTTP fallback, host closure')
+ console.log('PASS: four simulation clients, targeted pin, chained swings, steering, movement, host and guest specials, guest driving, HTTP fallback, host closure')
 }finally{
  clearInterval(run);host.close();guests.forEach(g=>g.close())
 }

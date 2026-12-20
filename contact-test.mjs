@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import {Vector3,Scene} from 'three'
-import {hero,defaults,initial,controls,point,tick,startStreet,ground} from './game/sim.ts'
+import {hero,defaults,initial,controls,point,tick,ground} from './game/sim.ts'
 import {streetStart,carPoint,grip} from './game/motor.ts'
 import {rig,clear} from './game/rig.ts'
-import {driverPose,boardingMotion,passengerPose} from './game/cars.ts'
+import {driverPose,boardingMotion} from './game/cars.ts'
 
-const scene=new Scene(),figure=rig(),woman=rig(defaults,'woman'),driver=rig(defaults,'driver')
-scene.add(figure.root,woman.root,driver.root)
+const scene=new Scene(),figure=rig(),driver=rig(defaults,'driver')
+scene.add(figure.root,driver.root)
 const s=initial(),p=hero('host',defaults),i=controls(),npc=hero('npc',defaults)
 s.players.push(p);const inputs=new Map([[p.id,i]])
-startStreet(s);Object.assign(p,streetStart);i.rescue++
-let worst=0,seen=0,passengerStep=0,last,seatCount=0
+Object.assign(p,streetStart)
+let worst=0,seen=0
 const car=s.cars[6],wp=new Vector3()
 for(let n=0;n<1140;n++){
  if(n===155||n===740)i.car++
@@ -18,10 +18,8 @@ for(let n=0;n<1140;n++){
  const time=s.time
  figure.root.position.copy(p);figure.root.rotation.y=-p.face
  const collar=driverPose(car,driver,npc,time)
- const blend=car.passenger
  const act=boardingMotion(car,collar)
- figure.pose(time,p,blend<1,false,undefined,undefined,undefined,act)
- passengerPose(scene,woman,figure,car,{pos:new Vector3().copy(car),angle:car.yaw},time)
+ figure.pose(time,p,false,false,undefined,undefined,undefined,act)
  if(grip(car)>.995){
   for(const l of figure.arms){
    const knuckles=l.hand.localToWorld(new Vector3(0,-.071,0))
@@ -30,15 +28,8 @@ for(let n=0;n<1140;n++){
    worst=Math.max(worst,gap);seen++
   }
  }
- woman.chest.getWorldPosition(wp)
- if(last&&blend>.02&&blend<.98)passengerStep=Math.max(passengerStep,wp.distanceTo(last))
- last=wp.clone()
- if(car.stage===2){
-  assert.ok(wp.distanceTo(new Vector3().copy(carPoint(car,.42,.07)).setY(.6))<.12)
-  seatCount++
- }
 }
-console.log('Grip count, max fist error, seat samples and max transfer delta',seen,worst,seatCount,passengerStep)
+console.log('Grip count and error',seen,worst)
 const wall=ground(0,0)
 Object.assign(p,hero('host',defaults),point(0,0,wall.d+1))
 i.z=1
@@ -60,7 +51,7 @@ for(let n=0;n<170;n++){
  }
 }
 console.log('Contact samples, max slide, max offset',planted,slide,gap)
-assert.ok(seen>90&&worst<.03&&seatCount>=110&&passengerStep<.10)
+assert.ok(seen>90&&worst<.03)
 assert.ok(planted>300&&slide<.01&&gap<.015)
 clear(scene)
-console.log('PASS: planted palms and feet, grip at shirt seams, transfer continuity and passenger seat alignment')
+console.log('PASS: planted palms and feet, grip at shirt seams')

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import {command,axes} from './game/keys.ts'
-import {controls,tick,initial,hero,defaults,point,dist,webTarget,visible,ground,refuge} from './game/sim.ts'
+import {controls,tick,initial,hero,defaults,point,dist,webTarget,visible,ground} from './game/sim.ts'
 for(const [code,x,z] of [['ArrowUp',0,1],['ArrowDown',0,-1],['ArrowLeft',-1,0],['ArrowRight',1,0]]){
  assert.deepEqual(axes(new Set([code])),{x,z})
 }
-for(const [k,v] of Object.entries({Period:'web',Enter:'rescue',ShiftLeft:'swing',Space:'jump',Comma:'dodge',Slash:'attack'}))assert.equal(command(k),v)
+for(const [k,v] of Object.entries({Period:'web',ShiftLeft:'swing',Space:'jump',Comma:'dodge',Slash:'attack'}))assert.equal(command(k),v)
 function setup(){
  const s=initial(),c=controls(),p=hero('one',defaults),q=hero('two',defaults,1)
  s.players.push(p,q)
@@ -51,13 +51,3 @@ function setup(){
  advance(20);c.dodge++;c.x=1;advance(30);assert.equal(p.hp,100)
 }
 console.log('PASS: arrows, action keys, ground and wall pins, cover, takedown, jump, release and timed dodge')
-{
- const {s,p,c,advance}=setup()
- s.carrier=p.id
- c.web++;advance(1);assert.ok(s.enemies.some(e=>e.trap))
- Object.assign(p,refuge(s))
- s.enemies=[s.enemies[0]];Object.assign(s.enemies[0],refuge(s))
- advance(180);assert.equal(p.hp,100)
- p.hp=0;advance(1);assert.equal(s.carrier,'');assert.ok(dist(p,s.woman)<8)
-}
-console.log('PASS: free-hand shooting, protected drop-off and rescue retry')
