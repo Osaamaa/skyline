@@ -1,12 +1,12 @@
 'use client'
 import {useState,useEffect,useRef} from 'react'
-import {Play,Users,UserPlus,ChevronRight,Volume2,VolumeX,Settings,Shirt,Keyboard,X,Check,Wind,Radio,Tornado,Pencil,Pause,ArrowUp,Hand,Swords,ChevronsUp,Zap,Link2,Crosshair,Copy,LoaderCircle,ArrowRight} from 'lucide-react'
+import {CarFront,Play,Users,UserPlus,ChevronRight,Volume2,VolumeX,Settings,Shirt,Keyboard,X,Check,Wind,Radio,Tornado,Pencil,Pause,ArrowUp,Hand,Swords,ChevronsUp,Zap,Link2,Crosshair,Copy,LoaderCircle,ArrowRight} from 'lucide-react'
 import {defaults,powers,type Look} from '../game/sim'
 import {enter,leave,type Ticket} from '../game/network'
 import type {Running} from '../game/play'
 const moves=[Wind,Radio,Tornado]
-const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Pin to wall or ground','[ . ] or middle click','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Pause • free mouse','Esc','Pause']]
-const colors=['#ff712d','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
+const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Web a nearby criminal','C','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Take car • exit','G','Car'],['Drive • reverse • steer','↑ ↓ ← →','Left stick'],['Brake','Space','Brake'],['Pause • free mouse','Esc','Pause']]
+const colors=['#e63c26','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
 const base={sound:true,quality:'Auto',touch:undefined as boolean|undefined}
 export default function Page(){
  const [panel,open]=useState(''),[look,wear]=useState(defaults),[prefs,change]=useState(base),[code,setCode]=useState(''),[busy,loading]=useState(false),[error,report]=useState(''),[active,setActive]=useState(false),[room,setRoom]=useState(''),[touch,setTouch]=useState(false),[copied,copy]=useState(false)
@@ -46,15 +46,15 @@ export default function Page(){
   game.current?.stop();game.current=null
   setActive(false);setRoom('');open('');report(reason);loading(false)
  }
- async function start(mode:'solo'|'create'|'join'){
+ async function start(mode:'solo'|'create'|'join'|'street'){
   if(busy)return
   report('');loading(true);open('')
   let ticket:Ticket|null=null
   try{
    const m=await import('../game/play')
-   if(mode!=='solo')ticket=await enter(mode,code)
+   if(mode!=='solo'&&mode!=='street')ticket=await enter(mode,code)
    setActive(true);setRoom(ticket?.code||'')
-   game.current=m.play(host.current!,look,prefs,ticket,exit,()=>show('Pause'))
+   game.current=m.play(host.current!,look,prefs,ticket,exit,()=>show('Pause'),mode==='street')
    loading(false)
   }catch(e){if(ticket)leave(ticket);exit(e instanceof Error?e.message:'Could not start. Try again.')}
  }
@@ -69,6 +69,7 @@ export default function Page(){
    <button className="profile" onClick={()=>show('Hero')}><b>{look.name}</b><Pencil size={15}/><em/><Power style={{color:look.color}} size={20}/>{powers[look.power]}</button>
    <div className="options">
     <button className="row hot" onClick={()=>start('solo')}><Play fill="currentColor"/>Play Solo<ChevronRight/></button>
+    <button className="row street" onClick={()=>start('street')}><CarFront/>Street Patrol<ChevronRight/></button>
     <button className="row" onClick={()=>start('create')}><UserPlus/>Create Room<ChevronRight/></button>
     <button className="row" onClick={()=>{setCode('');show('Join Room')}}><Users/>Join Room<ChevronRight/></button>
     <button className="tail" onClick={()=>show('Hero')}><Shirt/>Customize Hero</button>
@@ -78,9 +79,10 @@ export default function Page(){
  </div>}
  <div ref={host} className={'stage '+(active?'live':'')}>
   <div id="hud"><div className="vital"><strong>{look.name}</strong><span id="score"/><div><i id="health"/></div><small><Power size={17}/> {powers[look.power]} <b id="cool"/></small></div>
-   <div id="goal"/><div id="aim"><Crosshair size={32}/><button id="aim-label" type="button" aria-label="Pin with web">Press Period (.) to pin</button></div><div id="speed"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
+   <div id="goal"/><div id="aim"><Crosshair size={32}/><button id="aim-label" type="button" aria-label="Pin with web">Press C to web</button></div><div id="speed"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
   {active&&<nav className="tools">{room&&<button className="room" title="Copy room code" onClick={()=>navigator.clipboard.writeText(room).then(()=>{copy(true);setTimeout(()=>copy(false),1400)}).catch(()=>{})}>{copied?'Copied':room}<Copy size={15}/></button>}<button aria-label="Pause" className="square" onClick={()=>show('Pause')}><Pause/></button></nav>}
   <div className={'mobile '+(touch?'touch':'')}><div id="stick"><div/></div>
+    <button data-play="car" aria-label="Take or exit car"><CarFront/></button><button data-play="brake" aria-label="Brake">Brake</button>
     <button data-play="jump" aria-label="Jump"><ArrowUp/></button><button data-play="swing" aria-label="Swing"><Link2/></button>
     <button data-play="attack" aria-label="Attack"><Swords/></button><button data-play="dodge" aria-label="Dodge"><ChevronsUp/></button>
     <button data-play="web" aria-label="Web shot"><Crosshair/></button><button data-play="power" aria-label="Special"><Zap/></button><button data-play="rescue" aria-label="Rescue"><Hand/></button></div>
@@ -95,12 +97,12 @@ export default function Page(){
     <button disabled={code.length!==6} className="row hot"><Users/>Join Room<ArrowRight/></button></form>}
   {panel==='Hero'&&<div className="custom"><div ref={model} className="model" style={{'--accent':look.color} as React.CSSProperties}/>
    <div><label>Hero name<input value={look.name} maxLength={16} onChange={e=>wear({...look,name:e.target.value})}/></label>
-   <label>Suit accents</label><div className="colors">{colors.map(c=><button aria-label={'Color '+c} key={c} style={{background:c}} onClick={()=>wear({...look,color:c})}>{c===look.color&&<Check/>}</button>)}</div>
-   {(['mask','pattern','glow'] as const).map((k,i)=><div className="choice" key={k}>{['Helmet','Pattern','Glow'][i]}<button onClick={()=>wear({...look,[k]:k==='glow'?!look.glow:1-look[k]})}>{[['Visor','Split'],['Chevron','Racing'],['Off','On']][i][Number(look[k])]} <ChevronRight size={16}/></button></div>)}
+   <label>Suit color</label><div className="colors">{colors.map(c=><button aria-label={'Color '+c} key={c} style={{background:c}} onClick={()=>wear({...look,color:c})}>{c===look.color&&<Check/>}</button>)}</div>
+   {(['mask','pattern','glow'] as const).map((k,i)=><div className="choice" key={k}>{['Mask','Pattern','Glow'][i]}<button onClick={()=>wear({...look,[k]:k==='glow'?!look.glow:1-look[k]})}>{[['Amber','Ice'],['Flight','Racing'],['Off','On']][i][Number(look[k])]} <ChevronRight size={16}/></button></div>)}
    <label>Special ability</label><div className="powers">{moves.map((Icon,i)=><button key={i} onClick={()=>wear({...look,power:i})} className={look.power===i?'selected':''}><Icon/>{powers[i]}</button>)}</div>
    <p>{['Launch forward at high speed.','Blast nearby enemies away.','Bind nearby enemies for five seconds.'][look.power]}</p>
    <button className="row hot" onClick={close}><Check/>Save Hero<ChevronRight/></button></div></div>}
-  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Select the pin label to web a criminal for six seconds. Move in close and hold attack to finish the fight. Carry the civilian from gold to green.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
+  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Face a criminal or get close to pin them for six seconds with C. Move in close and hold attack to finish the fight. Carry the civilian from gold to green. In Street Patrol, stand in a car’s path and press G when it stops.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
   {(panel==='Settings'||panel==='Pause')&&<>
    {active&&<button className="row hot" onClick={close}><Play/>Resume<ChevronRight/></button>}
    {room&&<p>Room {room} · Online play continues while this menu is open.</p>}

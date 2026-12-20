@@ -149,3 +149,13 @@ kbd{font:700 14px Barlow;padding:6px 9px}
 
 #aim.outward #aim-label{transform:translateX(-7%)}
 #aim.outward.close #aim-label{transform:translate(-7%,-100%)}
+[data-play=car],[data-play=brake]{display:none}
+.mobile [data-play=car]{right:30px;bottom:176px;background:#c55119ee}
+.mobile [data-play=brake]{right:28px;bottom:30px;width:75px;height:75px;font-weight:700;background:#b43222ec}
+.driving .mobile [data-play]:not([data-play=car]):not([data-play=brake]){display:none!important}
+.driving .mobile [data-play=brake]{display:flex}
+.driving .mobile [data-play=car]{bottom:126px;right:39px}
+.driving:has(.touch) #speed{display:block;bottom:5%;left:50%;right:auto;transform:translateX(-50%);font-size:24px}
+.controlsHint{color:#ffb56f}
+@media(max-height:550px) and (orientation:landscape){.menu .profile{margin-bottom:1.2em}.menu .options .row,.menu .options .tail{height:9.2vh;margin-bottom:1vh}}
+@media(max-width:570px) and (max-height:740px){.options .row{margin-bottom:1vh;height:6.6vh}.menu .profile{margin-bottom:1.15em}}

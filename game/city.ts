@@ -1,4 +1,3 @@
-import {traffic} from './cars'
 import * as T from 'three'
 import {buildings,parks,random} from './sim'
 function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
@@ -195,9 +194,7 @@ export function city(scene:T.Scene){
  const foliage=new T.PlaneGeometry(2.54,2.54)
  for(const angle of [0,Math.PI/2])batch(trees,foliage.clone().rotateY(angle).rotateX(.12),leaves,false)
  batch(trees,foliage.rotateX(-Math.PI/2),leaves,false)
- const drive=traffic(scene)
  return {key,reflection,update(t:number,target:T.Vector3){
   sky.position.copy(target);key.target.position.copy(target);key.position.copy(target).addScaledVector(sunDir,140)
-  drive(t)
  }}
 }

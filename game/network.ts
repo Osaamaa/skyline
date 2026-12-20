@@ -53,8 +53,8 @@ export class Session{
    if(!Number.isSafeInteger(data.seq)||data.seq<=(this.received.get(id)??-1))return
    const c=controls(),l=data.look
    for(const k of Object.keys(c) as (keyof Input)[]){
-    if(k==='swing'){c.swing=!!data.input.swing;continue}
-    if(k==='aim'&&data.input.aim===undefined)continue
+    if(k==='swing'||k==='brake'){c[k]=!!data.input[k];continue}
+    if((k==='car'||k==='aim')&&data.input.aim===undefined)continue
     const v=data.input[k]; if(!Number.isFinite(v))return
     c[k]=clamp(v,-1e7,1e7)
    }

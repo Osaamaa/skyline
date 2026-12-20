@@ -2,20 +2,24 @@ import * as T from 'three'
 import {web,shadow} from './effects'
 import {command,axes,isMotion} from './keys'
 import {webTarget} from './sim'
+import {traffic} from './cars'
+import {nearCar,streetStart,carPoint,type Car} from './motor'
 import {city} from './city'
 import {clear,rig} from './rig'
 import {Session,type Ticket} from './network'
 import {action,clamp,controls,dist,ground,refuge,tick,defaults,type Point,type Look,type Hero} from './sim'
 type Prefs={sound:boolean,quality:string,touch?:boolean}
 export type Running=ReturnType<typeof play>
-export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exit:(reason:string)=>void,menu:()=>void){
+export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exit:(reason:string)=>void,menu:()=>void,street=false){
  let mobile=prefs.touch??(navigator.maxTouchPoints>0)
  const renderer=new T.WebGLRenderer({antialias:!mobile&&prefs.quality!=="Low",powerPreference:'high-performance'})
  const view=renderer.domElement
  el.appendChild(view)
  const scene=new T.Scene(),cam=new T.PerspectiveCamera(60,1,.06,1400),town=city(scene)
+ const cars=traffic(scene,town.reflection)
  const node=(id:string)=>el.querySelector<HTMLElement>('#'+id)!
  const input=controls(),session=new Session(look,input,ticket,exit),keys=new Set<string>()
+ if(street&&session.host)Object.assign(session.state.players[0],streetStart)
  const signal=new AbortController(),on={signal:signal.signal}
  const audio=window.AudioContext?new AudioContext():null
  function sound(from:number,to:number,duration=.16,volume=.07){
@@ -24,6 +28,18 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   osc.type='triangle';osc.frequency.setValueAtTime(from,now);osc.frequency.exponentialRampToValueAtTime(to,now+duration)
   gain.gain.setValueAtTime(volume,now);gain.gain.exponentialRampToValueAtTime(.001,now+duration)
   osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(now+duration)
+ }
+ let engine:OscillatorNode|undefined,engineGain:GainNode|undefined
+ function motor(speed:number,on:boolean){
+  if(!audio)return
+  if(!engine&&on&&prefs.sound){
+   engine=audio.createOscillator();engine.type='triangle'
+   engineGain=audio.createGain();engineGain.gain.value=0
+   engine.connect(engineGain).connect(audio.destination);engine.start()
+  }
+  if(!engine||!engineGain)return
+  engine.frequency.setTargetAtTime(46+Math.abs(speed)*2.95,audio.currentTime,.12)
+  engineGain.gain.setTargetAtTime(prefs.sound&&on?.055+Math.abs(speed)*.0014:0,audio.currentTime,.09)
  }
  function resize(){
   const width=el.clientWidth||window.visualViewport?.width||innerWidth,height=el.clientHeight||window.visualViewport?.height||innerHeight
@@ -38,14 +54,14 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  const start=performance.now()
  let paused=false,pitch=.18,yaw=0,drag=-1,joy=-1,tx=0,ty=0,jx=0,jy=0,ax=0,az=0
  const stick=node('stick'),knob=stick.firstElementChild as HTMLElement
- let mouseSwing=false,touchSwing=false,touchAttack=false
+ let touchBrake=false,mouseSwing=false,touchSwing=false,touchAttack=false
  let left=false,travel=0,mouseStruck=false,nextStrike=0,highlighted=-1
  const swing=()=>input.swing=mouseSwing||touchSwing||keys.has('ShiftLeft')||keys.has('ShiftRight')||keys.has('KeyR')
  function reset(){
-  keys.clear();left=touchAttack=false;ax=az=0;mouseSwing=touchSwing=input.swing=false;joy=drag=-1;knob.style.transform='';input.x=input.z=0
+  keys.clear();left=touchAttack=touchBrake=input.brake=false;ax=az=0;mouseSwing=touchSwing=input.swing=false;joy=drag=-1;knob.style.transform='';input.x=input.z=0
   el.querySelectorAll('.pressed').forEach(b=>b.classList.remove('pressed'))
  }
- function pause(p:boolean){paused=p;reset()}
+ function pause(p:boolean){paused=p;reset();if(p)motor(0,false)}
  function turn(x:number,y:number){
   yaw+=clamp(x,-120,120)*.0038
   pitch=clamp(pitch+y*.0033,-.78,1.12)
@@ -53,6 +69,13 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  function tap(k:string){
   if(paused)return
   if(audio?.state==='suspended')void audio.resume()
+  const self=session.state.players.find(p=>p.id===session.id)
+  if(k==='car'){
+   input.car++
+   if(self&&self.car<0&&nearCar(session.state,self)<0)notice(session.state.carrier===self.id?'Deliver the civilian first':'Stand in front of a car or beside a stopped car',1800)
+   return
+  }
+  if(self&&self.car>=0)return
   if(k==='jump'||k==='power'||k==='dodge'||k==='rescue'||k==='attack'||k==='web')input[k]++
   if(k==='jump'||k==='dodge')sound(150,410)
   if(k==='attack')nextStrike=performance.now()+260
@@ -122,14 +145,21 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   joy=e.pointerId;stick.setPointerCapture(joy);ax=clamp((e.clientX-jx)/37,-1,1);az=clamp((jy-e.clientY)/37,-1,1)
  },on)
  for(const button of el.querySelectorAll<HTMLButtonElement>('[data-play]')){
-  button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);button.classList.add('pressed');tap(button.dataset.play!);if(button.dataset.play==='attack')touchAttack=true;if(button.dataset.play==='swing'){touchSwing=true;swing()}},on)
-  button.addEventListener('lostpointercapture',()=>{button.classList.remove('pressed');if(button.dataset.play==='attack')touchAttack=false;if(button.dataset.play==='swing'){touchSwing=false;swing()}},on)
+  button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);button.classList.add('pressed');tap(button.dataset.play!);if(button.dataset.play==='brake')touchBrake=true;if(button.dataset.play==='attack')touchAttack=true;if(button.dataset.play==='swing'){touchSwing=true;swing()}},on)
+  button.addEventListener('lostpointercapture',()=>{button.classList.remove('pressed');if(button.dataset.play==='brake')touchBrake=false;if(button.dataset.play==='attack')touchAttack=false;if(button.dataset.play==='swing'){touchSwing=false;swing()}},on)
  }
  const rescue=el.querySelector<HTMLButtonElement>('[data-play=rescue]')!
+ const carButton=el.querySelector<HTMLButtonElement>('[data-play=car]')!
+ let oldStage=0,oldDriver=0
  const people=new Map<string,ReturnType<typeof character>>()
  function disc(color:string,radius:number){
   const mesh=new T.Mesh(new T.RingGeometry(radius*.94,radius,64),new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,opacity:.86}))
   mesh.rotation.x=-Math.PI/2;scene.add(mesh);return mesh
+ }
+ function doorHandle(c:Car){
+  const angle=c.door*1.12
+  const point=carPoint(c,c.side*(.96+.98*Math.sin(angle)),.82-.98*Math.cos(angle))
+  point.y=.8;return point
  }
  function character(p:Hero){
   const figure=rig(p.look),line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3()]),new T.LineBasicMaterial({color:0xffead8}))
@@ -191,6 +221,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  function frame(now:number){
   const dt=clamp((now-last)/1000,0,.15);last=now
   if(paused&&!ticket)return
+  input.brake=touchBrake||keys.has('Space')
   const arrows=axes(keys)
   yaw+=(Number(keys.has('PageDown'))-Number(keys.has('PageUp')))*dt*2.45
   input.x=clamp(ax+arrows.x,-1,1);input.z=clamp(az+arrows.z,-1,1);input.yaw=yaw
@@ -238,7 +269,10 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    const leftLine=p.rope&&actor.hand===0
    const rival=s.enemies[p.opponent]
    const contactPoint=rival&&dist(p,rival)<1.45?rival:undefined
-   figure.pose(t,p,p.id===s.carrier,false,leftLine?bound:p.rope||bound,leftLine?p.rope!:p.rope?bound:undefined,contactPoint)
+   const vehicle=s.cars[p.car]
+   const handle=vehicle&&vehicle.stage===1&&vehicle.age>0&&vehicle.age<.59?
+    doorHandle(vehicle):undefined
+   figure.pose(t,p,p.id===s.carrier,false,leftLine?bound:p.rope||bound||handle,leftLine?p.rope!:p.rope?bound:undefined,contactPoint)
    contact(shade,figure.root.position,ground(p.x,p.z)?.y||0)
    function beam(wire:typeof line,end:Point|undefined,side:number,u:number){
     wire.visible=!!end
@@ -256,8 +290,27 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    if(pulse.visible){pulse.position.copy(p);pulse.position.y+=.29;pulse.scale.setScalar(.7+wave*(p.look.power?22:5));pulse.material.opacity=1-wave/.6}
   }
   const player=people.get(me.id)!.figure.root
-  const carrying=s.carrier===me.id,speed=Math.hypot(me.v.x,me.v.z)
+  const car=s.cars[me.car],stage=car?.stage||0
+  const available=nearCar(s,me),offer=s.cars[available]
+  el.classList.toggle('driving',!!car)
+  carButton.style.display=offer||stage===2?'flex':'none'
+  if(stage!==oldStage){
+   if(stage===2){sound(115,39,.19,.2);notice('Engine on',750)}
+   if(stage===1||stage===3)sound(280,82,.15)
+   if(!stage)sound(130,43,.19,.2)
+   oldStage=stage
+  }
+  if(car?.away&&!oldDriver)notice('Driver exiting',760)
+  oldDriver=car?.away||0
+  motor(car?.speed||0,!!car&&stage===2&&!paused)
+  const carrying=s.carrier===me.id,speed=car?Math.abs(car.speed):Math.hypot(me.v.x,me.v.z)
   const ease=1-Math.exp(-dt*5.5)
+  if(car&&drag===-1){
+   const direction=car.yaw+(stage===2?0:-car.side*1.31)
+   const delta=direction-yaw
+   yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*(stage===2?7.8:4.8)))
+   pitch+=(.245-pitch)*ease
+  }
   const rival=s.enemies[me.opponent]
   const duel=me.guard>0&&rival&&dist(me,rival)<2.9&&me.grounded&&!carrying&&!me.dodge
   const flight=!me.grounded&&!me.wall
@@ -270,13 +323,14 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   orbit+=(side-orbit)*(1-Math.exp(-dt*(duel?8:5)))
   downTilt+=((me.wall?-.36:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
   const elevation=clamp(pitch+downTilt,-.78,1.25)
-  if(duel)goal.set((rival.x-me.x)*.46,-.16,(rival.z-me.z)*.46)
+  if(car)goal.set(car.x-player.position.x+Math.sin(car.yaw)*car.speed*.05,-.27,car.z-player.position.z-Math.cos(car.yaw)*car.speed*.05)
+  else if(duel)goal.set((rival.x-me.x)*.46,-.16,(rival.z-me.z)*.46)
   else if(flight)goal.set(me.v.x*.032,me.v.y*.018,me.v.z*.032)
   else goal.set(0,0,0)
   lead.lerp(goal,1-Math.exp(-dt*7))
   focus.copy(player.position).add(lead);focus.y+=1.23
   if(me.impact)focus.y+=Math.sin(me.impact*50)*me.impact*.48
-  const range=duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
+  const range=car?(stage===2?6.65+speed*.047:4.91)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
   chaseRange+=(range-chaseRange)*ease
   let clearance=chaseRange
   const fov=(cam.aspect<1?72:62)+clamp((speed-12)*.33,0,7)
@@ -292,6 +346,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   cam.position.y=Math.max(cam.position.y,(ground(cam.position.x,cam.position.z)?.y||0)+.26)
   cam.lookAt(focus);cam.updateMatrixWorld()
   town.update(t,focus)
+  cars(s.cars,focus,dt,t,session.host)
   for(const p of s.players)if(p!==me)label(p.id,p.look.name,p,2.5,'#adebff')
   const safe=refuge(s)
   zone.position.copy(safe);zone.position.y=.13;zone.visible=!!s.carrier
@@ -310,7 +365,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   }
   civilian.pose(t,undefined,false,!!s.carrier)
   const aim=node('aim')
-  const target=(carrying&&me.rope)||me.webCD?-1:webTarget(s,me,yaw)
+  const target=car||(carrying&&me.rope)||me.webCD?-1:webTarget(s,me,yaw)
   let nearest=Infinity,near=-1
   s.enemies.forEach((e,i)=>{
    const r=enemies[i],d=dist(me,e)
@@ -325,9 +380,9 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    if(e.dead)return
    if(d<nearest){near=i;nearest=d}
    if(!r.root.visible)return
-   if(d<22&&(i!==target||e.wind))label('e'+i,e.trap?'Pinned · '+Math.ceil(e.trap)+'s':e.wind?(mobile?'Dodge!':'Dodge  [,]'):e.hp<90?e.hp+' HP':'Hostile',e,2.21,e.trap?'#9cdbff':e.wind?'#ffe261':'#ff8779')
+   if(!car&&d<22&&(i!==target||e.wind))label('e'+i,e.trap?'Pinned · '+Math.ceil(e.trap)+'s':e.wind?(mobile?'Dodge!':'Dodge  [,]'):e.hp<90?e.hp+' HP':'Hostile',e,2.21,e.trap?'#9cdbff':e.wind?'#ffe261':'#ff8779')
   })
-  if(near>=0&&nearest>=22&&near!==target)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
+  if(!car&&near>=0&&nearest>=22&&near!==target)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
   const use=action(s,me)
   aim.style.display='none';highlighted=-1
   if(target>=0){
@@ -340,11 +395,11 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
      aim.classList.toggle('close',close)
      aim.classList.toggle('inward',v.x>.56)
      aim.classList.toggle('outward',v.x<-.56)
-     pinButton.textContent=mobile?'Tap to pin':'Press Period (.) to pin'
+     pinButton.textContent=mobile?'Tap to pin':'Press C to web'
     }
    }
   }
-  node('speed').textContent=!me.grounded&&speed>12?Math.round(speed*3.6)+' km/h':''
+  node('speed').textContent=car?(car.speed<-.1?'R  ':'')+Math.round(speed*3.6)+' km/h':!me.grounded&&speed>12?Math.round(speed*3.6)+' km/h':''
   if(me.webCD>lastShot){sound(1540,110,.24,.11);notice('Web pinned · 6 seconds',950)}
   lastShot=me.webCD
   if(carrying&&!engaged)notice('Civilian secured',1300)
@@ -354,14 +409,25 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const pinned=near>=0&&s.enemies[near].trap>0
   const steer=mobile?'Steer with the stick':'Steer with ↑ ↓ ← →'
   let tip=''
-  if(use)tip=(mobile?'Tap hand':'Enter')+' · '+use
+  if(car){
+   node('goal').textContent=stage===1?'Taking the wheel':stage===3?'Parking':'Street Patrol'
+   if(stage===1)tip=car.npc?'Opening door…':'Getting in…'
+   if(stage===2)tip=mobile?'Stick to drive • Hold Brake to stop • Tap car to exit':'↑ Drive   ↓ Reverse   ← → Steer   •   Space Brake   •   G Exit'
+   if(stage===3)tip='Stopping and getting out…'
+  }else if(offer&&nearest<4.2){
+   tip=mobile?'Tap crosshair to web • Tap car to drive':'C Web   •   / Fight   •   G Drive'
+  }else if(offer){
+   node('goal').textContent=offer.speed>.3?'Car stopping':'Car stopped'
+   tip=mobile?'Tap the car button to drive':'Press G to '+(offer.npc?'take the car':'get in')
+  }else if(use)tip=(mobile?'Tap hand':'Enter')+' · '+use
   else if(Math.max(Math.abs(me.x),Math.abs(me.z))>206)tip=mobile?'City edge • Steer back toward the towers':'City edge • Use the arrows to turn back'
   else if(input.swing||me.rope)tip=steer+(mobile||mouseSwing?' • Release to coast':' • Release Shift to coast')
   else if(carrying)tip=me.grounded?(mobile?'Hold chain to swing':'Hold Shift to swing • Enter to deliver'):'Land in the green zone'
   else if(flight)tip=steer+(mobile?' • Hold chain to swing':' • Hold Shift to swing')
-  else if(nearest<=2.82)tip=mobile?'Hold swords to fight • » Dodge':'Hold / or left click to fight • Period (.) to pin • Comma (,) to dodge'
+  else if(nearest<=2.82)tip=mobile?'Hold swords to fight • » Dodge':'Hold / or left click to fight • C to web • Comma (,) to dodge'
   else if(pinned)tip=mobile?'Get close and tap swords':'Get close and press / or left click'
-  else if(nearest<13)tip=mobile?'Tap the pin label • Move close to fight':'Press Period (.) or middle click to pin • Move close to fight'
+  else if(nearest<13)tip=mobile?'Tap the pin label • Move close to fight':'Press C to web a criminal • Move close to fight'
+  else if(me.y<.3)tip=mobile?'Stand in front of a car to stop it':'Stand in front of a car • Press G to drive'
   else if(now-start<18000)tip=mobile?'Left stick to run • Hold chain to swing':'Arrow keys to move • Space to jump • Hold Shift to swing'
   node('prompt').textContent=tip
   node('health').style.width=clamp(me.hp,0,100)+'%'
@@ -381,7 +447,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  }
  renderer.setAnimationLoop(frame)
  return {isHost:session.host,pause,settings(p:Prefs){prefs=p;mobile=prefs.touch??(navigator.maxTouchPoints>0);resize()},stop(){
-  signal.abort();observer.disconnect();session.close();renderer.setAnimationLoop(null)
+  el.classList.remove('driving');engine?.stop();signal.abort();observer.disconnect();session.close();renderer.setAnimationLoop(null)
   if(document.pointerLockElement===view)document.exitPointerLock()
   clear(scene);town.reflection.dispose();town.key.shadow.dispose();renderer.dispose();view.remove();audio?.close()
   node('markers')?.replaceChildren()

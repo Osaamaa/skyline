@@ -1,11 +1,12 @@
+import {abandon,fleet,interact,vehicles,clearLane,skirt} from './motor.ts'
 export const powers=['Air Dash','Shockwave','Tether Trap']
-export const defaults={name:'Rook',color:'#ff712d',mask:0,pattern:0,power:0,glow:true}
+export const defaults={name:'Rook',color:'#e63c26',mask:0,pattern:0,power:0,glow:true}
 export type Look=typeof defaults
 export type Point={x:number,y:number,z:number}
 export const point=(x=0,y=0,z=0)=>({x,y,z})
 export const clamp=(v:number,l:number,h:number)=>Math.min(h,Math.max(l,v))
 export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
-export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,jump:0,dodge:0,attack:0,power:0,rescue:0})
+export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,car:0,brake:false,jump:0,dodge:0,attack:0,power:0,rescue:0})
 export type Input=ReturnType<typeof controls>
 export function random(seed:number){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
 let rand=random(62)
@@ -23,7 +24,7 @@ export const start=point(0,32,4)
 const sites=[point(-1.45,32,-6),...buildings.filter(b=>b.y<53&&Math.abs(b.x)+Math.abs(b.z)<=182&&b.y!==32)]
 export const refuge=(s:State)=>parks[(s.round+2)%parks.length]
 export function hero(id:string,look:Look,slot=0){
- return {...start,x:slot*1.6,id,look,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,rope:null as Point|null,length:0,
+ return {...start,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,rope:null as Point|null,length:0,
   tension:0,arc:0,heading:0,bank:0,lean:0,tower:-1,links:0,latchDelay:0,coyote:.11,jumpBuffer:0,flipped:false,webCD:0,shot:-1,attackQueue:0,opponent:-1,closing:0,guard:0,impact:0,hits:0,spent:false,flip:0,dodge:0,hit:0,cd:0,punch:0,combo:0,land:0,step:0,last:controls(),cool:0}
 }
 export type Hero=ReturnType<typeof hero>
@@ -32,15 +33,16 @@ function foe(i:number){
  return {...point(x,y,z),home:point(x,y,z),pin:null as Point|null,from:point(),variant:i%3,pace:0,guard:0,wind:0,stagger:0,blow:0,target:"",hp:90,face:0,step:0,hit:0,trap:0,attack:0,dead:0}
 }
 export type Enemy=ReturnType<typeof foe>
-export function initial(){return {players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),woman:{...sites[0]},carrier:'',round:0,time:0}}
+export function initial(){return {cars:fleet(),players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),woman:{...sites[0]},carrier:'',round:0,time:0}}
 export type State=ReturnType<typeof initial>
 export function action(s:State,p:Hero){
+ if(p.car>=0)return ''
  if(s.carrier===p.id)return dist(p,refuge(s))<6&&p.grounded?'Deliver':''
  if(!s.carrier&&p.grounded&&dist(p,s.woman)<3)return 'Rescue'
  return ''
 }
 export function drop(s:State){s.carrier='';s.woman={...sites[s.round%sites.length]}}
-export function remove(s:State,id:string){if(s.carrier===id)drop(s);s.players=s.players.filter(p=>p.id!==id)}
+export function remove(s:State,id:string){const p=s.players.find(p=>p.id===id);if(p)abandon(s,p);if(s.carrier===id)drop(s);s.players=s.players.filter(p=>p.id!==id)}
 
 // Intersect a segment with each building's three slabs. Endpoints can touch the facade.
 export function visible(a:Point,b:Point){
@@ -251,8 +253,9 @@ export function webTarget(s:State,p:Hero,yaw:number,preferred=-1){
   const d=dist(p,e)
   if(e.dead||e.trap||d>36)return
   const forward=((e.x-p.x)*fx+(e.z-p.z)*fz)/Math.max(.01,Math.hypot(e.x-p.x,e.z-p.z))
-  if(d>6&&forward<.12)return
-  const score=d*(1.45-.45*forward)-(n===preferred?60:0)
+  const facing=((e.x-p.x)*Math.sin(p.face)-(e.z-p.z)*Math.cos(p.face))/Math.max(.01,Math.hypot(e.x-p.x,e.z-p.z))
+  if(d>9&&forward<.1&&facing<.56)return
+  const score=d*(1.32-.51*forward-.2*facing)-(n===preferred?60:0)
   if(score<best&&visible(point(p.x,p.y+1.45,p.z),point(e.x,e.y+1,e.z))){best=score;id=n}
  })
  return id
@@ -349,6 +352,8 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
  s.time+=dt
  for(const p of s.players){
   const i=inputs.get(p.id)||p.last
+  if(i.car!==p.last.car)interact(s,p,solid)
+  if(p.car>=0){p.last={...i};continue}
   const target=action(s,p)
   move(p,i,dt,s.carrier===p.id)
   if(i.rescue!==p.last.rescue){
@@ -373,6 +378,7 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
   }
   p.last={...i}
  }
+ vehicles(s,inputs,solid,dt)
  s.enemies.forEach((e,n)=>{
   if(e.dead){
    e.dead-=dt
@@ -408,19 +414,19 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
   }
   if(e.wind){
    e.wind=Math.max(0,e.wind-dt)
-   const defender=s.players.find(p=>p.id===e.target)
+   const defender=s.players.find(p=>p.car<0&&p.id===e.target)
    if(defender&&!defender.dodge&&dist(defender,e)<1.42&&clearStrike(defender,e)){
     e.face=Math.atan2(defender.x-e.x,e.z-defender.z)
     stepTo(e,defender,.835,dt*1.8)
    }
    if(e.wind===0){
-    const p=s.players.find(p=>p.id===e.target)
+    const p=s.players.find(p=>p.car<0&&p.id===e.target)
     if(p&&dist(p,e)<=.94&&clearStrike(p,e)&&!p.dodge&&!p.hit&&!(p.id===s.carrier&&dist(p,refuge(s))<6)){p.hp-=12;p.hit=.48}
     e.attack=1.35
    }
    return
   }
-  const p=s.players.filter(p=>Math.abs(p.y-e.y)<2.5&&!(p.id===s.carrier&&dist(p,refuge(s))<6)).sort((a,b)=>dist(e,a)-dist(e,b))[0]
+  const p=s.players.filter(p=>p.car<0&&Math.abs(p.y-e.y)<2.5&&!(p.id===s.carrier&&dist(p,refuge(s))<6)).sort((a,b)=>dist(e,a)-dist(e,b))[0]
   const d=p?dist(e,p):Infinity,chase=p&&d<(e.y?9:21)
   const t=chase?p:point(e.home.x+Math.sin(s.time*.65+n)*2,0,e.home.z+Math.cos(s.time*.54+n)*1.6)
   const angle=Math.atan2(t.x-e.x,e.z-t.z)
@@ -434,13 +440,16 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
    const flank=chase&&d<9&&d>2.5?(n%2?1:-1)*.47:0
    let vx=Math.sin(angle+flank),vz=-Math.cos(angle+flank)
    for(const other of s.enemies)if(e!==other&&!other.dead&&dist(e,other)<1.18){vx+=e.x-other.x;vz+=e.z-other.z}
+   if(e.y<1)({vx,vz}=skirt(s,e,vx,vz))
    const speed=dt*e.pace*(e.variant===1?3.3:4.15)
    if(!blocked(e.x+vx*speed,e.z,e.y))e.x+=vx*speed
    if(!blocked(e.x,e.z+vz*speed,e.y))e.z+=vz*speed
    e.step+=speed*2.6
   }else if(chase&&!e.attack&&d<1.15&&clearStrike(e,p)){e.wind=.48+.07*e.variant;e.blow++;e.target=p.id}
  })
+ clearLane(s,solid)
  for(const p of s.players)if(p.hp<=0){
+  abandon(s,p)
   const rescueFailed=s.carrier===p.id
   if(rescueFailed)drop(s)
   const b=rescueFailed?ground(s.woman.x,s.woman.z)!:buildings.reduce((a,b)=>dist(a,p)<dist(b,p)?a:b)
@@ -448,3 +457,9 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
  }
 }
 function blocked(x:number,z:number,y:number){return (ground(x,z,y?-.7:.34)?.y||0)!==y}
+function solid(x:number,z:number,margin:number){
+ if(Math.abs(x)+margin>242||Math.abs(z)+margin>242)return true
+ if(ground(x,z,margin+.42))return true
+ // Keep tires off the lawns and tree beds.
+ return parks.some(p=>Math.abs(p.x-x)<19+margin&&Math.abs(p.z-z)<19+margin)
+}
