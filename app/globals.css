@@ -125,4 +125,15 @@ kbd{font:700 14px Barlow;padding:6px 9px}
 @media(max-height:440px) and (orientation:landscape){
  .menu{top:52%;font-size:1.45vh}.options .row,.options .tail{height:10vh;font-size:16px;margin-bottom:5px}.profile{margin:.25em 0 .6em}.brand{display:none}header{justify-content:flex-end}footer{justify-content:flex-end}footer span{display:none}
 }
-
+#aim{display:none;position:absolute;transform:translate(-50%,-50%);color:#ffe5bd;filter:drop-shadow(0 1px 4px #000)}
+#speed{position:absolute;bottom:6%;right:4%;font:italic 900 32px var(--font);text-shadow:0 2px 8px #081322}
+#markers div{font-size:13px;letter-spacing:.03em;background:rgba(7,15,24,.77);padding:4px 9px;border-radius:3px}
+#markers div[hidden]{display:none}
+.vital,#goal,#prompt,#notice{background:linear-gradient(120deg,#081321ec,#0c1520ad);border-radius:4px}
+.vital{border-left:3px solid var(--orange)}
+.vital i{transition:width .15s}
+[data-play=web]{right:172px;bottom:93px;color:#ffce9c}
+.live:has(.touch) #speed{display:none}
+.mobile button.pressed{background:#ff782d!important}
+@media(max-width:570px){#prompt{top:auto;bottom:32%;max-width:84%;white-space:normal}#goal{top:110px}.live .mobile #stick{left:1%;bottom:6%}#markers div{font-size:12px}}
+@media(max-height:490px){.live #prompt{bottom:1%;font-size:12px;max-width:37%;white-space:normal} .live #goal{font-size:12px}}

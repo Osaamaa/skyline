@@ -1,13 +1,13 @@
 'use client'
 import {useState,useEffect,useRef} from 'react'
-import {Play,Users,UserPlus,ChevronRight,Volume2,VolumeX,Settings,Shirt,Keyboard,X,Check,Wind,Radio,Tornado,Pencil,Pause,ArrowUp,Hand,Swords,ChevronsUp,Zap,Link2,Copy,LoaderCircle,ArrowRight} from 'lucide-react'
+import {Play,Users,UserPlus,ChevronRight,Volume2,VolumeX,Settings,Shirt,Keyboard,X,Check,Wind,Radio,Tornado,Pencil,Pause,ArrowUp,Hand,Swords,ChevronsUp,Zap,Link2,Crosshair,Copy,LoaderCircle,ArrowRight} from 'lucide-react'
 import {defaults,powers,type Look} from '../game/sim'
 import {enter,leave,type Ticket} from '../game/network'
 import type {Running} from '../game/play'
 const moves=[Wind,Radio,Tornado]
-const help=[['Move • run up walls','W A S D','Left stick'],['Look around','Mouse','Drag view'],['Jump • flip in air','Space','↑'],['Swing • release to launch','Hold right click','Hold link'],['Punch • kick','Left click','Swords'],['Dodge','Shift','»'],['Special power','Q','Bolt'],['Rescue • deliver','E','Hand'],['Pause • free mouse','Esc','Pause']]
+const help=[['Move • climb a wall','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing • release to coast','Hold Shift / right click','Hold chain'],['Pin to wall or ground','Period / middle click','Crosshair'],['Punch • kick','Slash / left click','Swords'],['Dodge','Comma','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Pause • free mouse','Esc','Pause']]
 const colors=['#ff712d','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
-const base={sound:true,quality:'Auto',touch:false}
+const base={sound:true,quality:'Auto',touch:undefined as boolean|undefined}
 export default function Page(){
  const [panel,open]=useState(''),[look,wear]=useState(defaults),[prefs,change]=useState(base),[code,setCode]=useState(''),[busy,loading]=useState(false),[error,report]=useState(''),[active,setActive]=useState(false),[room,setRoom]=useState(''),[touch,setTouch]=useState(false),[copied,copy]=useState(false)
  const host=useRef<HTMLDivElement>(null),game=useRef<Running|null>(null),model=useRef<HTMLDivElement>(null)
@@ -17,7 +17,7 @@ export default function Page(){
   try{
    const saved=JSON.parse(localStorage.getItem('skyline-1')||'{}')
    if(saved.look)wear({...defaults,...saved.look})
-   if(saved.prefs){change({...base,...saved.prefs});setTouch(!!saved.prefs.touch||navigator.maxTouchPoints>0)}
+   if(saved.prefs){change({...base,...saved.prefs});setTouch(saved.prefs.touch ?? navigator.maxTouchPoints>0)}
   }catch{}
   return ()=>game.current?.stop()
  },[])
@@ -32,7 +32,7 @@ export default function Page(){
  function close(){
   const hero={...look,name:look.name.trim()||'Rook'}
   wear(hero);save(hero);show('')
-  if(active&&!touch)game.current?.lock()
+  
  }
  useEffect(()=>{
   function key(e:KeyboardEvent){
@@ -78,12 +78,12 @@ export default function Page(){
  </div>}
  <div ref={host} className={'stage '+(active?'live':'')}>
   <div id="hud"><div className="vital"><strong>{look.name}</strong><span id="score"/><div><i id="health"/></div><small><Power size={17}/> {powers[look.power]} <b id="cool"/></small></div>
-   <div id="goal"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
+   <div id="goal"/><div id="aim"><Crosshair size={36}/></div><div id="speed"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
   {active&&<nav className="tools">{room&&<button className="room" title="Copy room code" onClick={()=>navigator.clipboard.writeText(room).then(()=>{copy(true);setTimeout(()=>copy(false),1400)}).catch(()=>{})}>{copied?'Copied':room}<Copy size={15}/></button>}<button aria-label="Pause" className="square" onClick={()=>show('Pause')}><Pause/></button></nav>}
   <div className={'mobile '+(touch?'touch':'')}><div id="stick"><div/></div>
     <button data-play="jump" aria-label="Jump"><ArrowUp/></button><button data-play="swing" aria-label="Swing"><Link2/></button>
     <button data-play="attack" aria-label="Attack"><Swords/></button><button data-play="dodge" aria-label="Dodge"><ChevronsUp/></button>
-    <button data-play="power" aria-label="Special"><Zap/></button><button data-play="rescue" aria-label="Rescue"><Hand/></button></div>
+    <button data-play="web" aria-label="Web shot"><Crosshair/></button><button data-play="power" aria-label="Special"><Zap/></button><button data-play="rescue" aria-label="Rescue"><Hand/></button></div>
  </div>
  {busy&&<div className="overlay loading"><LoaderCircle/>Entering Port Aurora</div>}
  {error&&<button className="error" onClick={()=>report('')}>{error} <X/></button>}
@@ -100,7 +100,7 @@ export default function Page(){
    <label>Special ability</label><div className="powers">{moves.map((Icon,i)=><button key={i} onClick={()=>wear({...look,power:i})} className={look.power===i?'selected':''}><Icon/>{powers[i]}</button>)}</div>
    <p>{['Launch forward at high speed.','Blast nearby enemies away.','Bind nearby enemies for five seconds.'][look.power]}</p>
    <button className="row hot" onClick={close}><Check/>Save Hero<ChevronRight/></button></div></div>}
-  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Follow the gold marker to a civilian, then carry them to the green zone. Red markers lead to street fights.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
+  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Approach the gold marker and carry the civilian to the green zone. Aim toward a criminal and fire when the crosshair appears. Close in and strike to finish a pinned enemy.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
   {(panel==='Settings'||panel==='Pause')&&<>
    {active&&<button className="row hot" onClick={close}><Play/>Resume<ChevronRight/></button>}
    {room&&<p>Room {room} · Online play continues while this menu is open.</p>}
@@ -111,5 +111,3 @@ export default function Page(){
  </section></div>}
  </main>
 }
-
-
