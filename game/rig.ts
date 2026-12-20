@@ -32,7 +32,7 @@ export function clear(scene:T.Object3D){
 }
 // Build tapered cross sections with separate front and side contours.
 type Ring=[number,number,number,number?,number?]
-function contour(rings:Ring[],n:number){
+export function contour(rings:Ring[],n:number){
  const points:number[]=[],indices:number[]=[]
  rings.forEach(([y,w,d,z=0,x=0],row)=>{
   for(let j=0;j<n;j++){
@@ -49,10 +49,10 @@ function contour(rings:Ring[],n:number){
  return g
 }
 export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='hero',variant=0){
- const hero=role==='hero',civil=role==='woman',thug=role==='enemy',driver=role==='driver',detail=hero?28:12
+ const hero=role==='hero',civil=role==='woman',thug=role==='enemy',driver=role==='driver',detail=hero?28:civil||driver?24:12
  const root=new T.Group(),body=group(root,0,.977),chest=group(body,0,.12),head=group(chest,0,.595)
- const black='#0d121c',belt='#232733',steel='#657184',trim='#394559',boot='#1a202e',skin=civil?'#c98e6c':variant===2?'#84482e':'#ad6745'
- const accent=hero?look.color:civil?'#bc7840':driver?['#405874','#647372','#7d5750'][variant]:['#773b32','#35434e','#605644'][variant]
+ const black='#0d121c',belt='#232733',steel='#657184',trim='#394559',boot='#1a202e',skin=civil?['#c48b69','#955c43','#d3a17f'][variant]:variant===2?'#84482e':'#ad6745'
+ const accent=hero?look.color:civil?['#a26645','#476568','#5b4a66'][variant]:driver?['#405874','#647372','#7d5750'][variant]:['#773b32','#35434e','#605644'][variant]
  const coat=hero?'#191e2a':accent,pants=hero?'#141824':civil?'#263751':['#242831','#25242a','#393733'][variant]
  const cloth=new T.MeshStandardMaterial({vertexColors:true,metalness:hero?.16:.015,roughness:hero?.56:.79})
  const lit=new T.MeshStandardMaterial({color:accent,emissive:accent,emissiveIntensity:look.glow?1.65:.05,roughness:.22})
@@ -67,7 +67,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   geo.deleteAttribute('uv')
   parts.get(g)!.push(geo)
  }
- const oval=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.SphereGeometry(1,hero?18:10,hero?11:8).scale(w,h,d),x,y,z,rz,rx)
+ const oval=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.SphereGeometry(1,hero?18:civil||driver?14:10,hero?11:8).scale(w,h,d),x,y,z,rz,rx)
  const box=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.BoxGeometry(w,h,d),x,y,z,rz,rx)
  const shell=(g:T.Group,c:string,profile:Ring[])=>part(g,c,contour(profile,detail))
  const band=(g:T.Group,c:string,y:number,h:number,w:number,d:number,z=0)=>shell(g,c,[[y+h/2,w*.96,d*.96,z],[y+h*.4,w,d,z],[y-h*.4,w,d,z],[y-h/2,w*.96,d*.96,z]])
@@ -77,7 +77,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
  }
  const fabric=hero?look.color:coat
  const seam=hero?new T.Color(fabric).multiplyScalar(.41).getStyle():'#724026'
- const hair='#2b1b19'
+ const hair=driver?['#322622','#412c23','#201a18'][variant]:'#2b1b19'
  shell(body,pants,[[.15,.157,.109],[.076,.19,.132],[.012,.194,.147,.016],[-.058,.153,.103,.023],[-.092,.09,.066]])
  if(civil)shell(chest,coat,[[.505,.095,.086],[.46,.193,.101],[.401,.238,.129],[.309,.232,.157,-.014],[.246,.211,.146,-.007],[.13,.183,.121],[.052,.196,.13],[.005,.219,.141],[-.071,.212,.147]])
  else shell(chest,coat,[[.52,.078,.078],[.477,.184,.1,.014],[.419,.247,.134],[.345,.245,.155,-.006],[.25,.215,.135],[.147,.183,.125],[.063,.167,.111],[.015,.181,.122],[-.074,.173,.116]])
@@ -163,8 +163,12 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   shell(head,skin,[[.174,.038,.062,.018],[.151,.086,.103,.006],[.106,.105,.117,.003],[.072,.109,.12,-.002],[.04,.104,.115,-.012],[.013,.102,.115,-.014],[-.018,.092,.102,-.023],[-.054,.075,.082,-.036],[-.079,.043,.054,-.056],[-.084,.025,.033,-.067]])
   for(const s of [-1,1]){
    oval(head,skin,s*.103,.021,-.007,.014,.031,.022)
-   oval(head,'#ad7152',.039*s,.043,-.116,.034,.015,.008)
-   oval(head,'#eee0d3',.039*s,.042,-.121,.022,.008,.006,.1*s)
+   const shadow=new T.Color(skin).multiplyScalar(.65).getStyle()
+   oval(head,shadow,.039*s,.043,-.116,.028,.012,.007)
+   pipe(head,skin,.003,[.016*s,.037,-.125],[.04*s,.033,-.126],[.06*s,.039,-.119])
+   pipe(head,skin,.004,[.025*s,.055,-.124],[.039*s,.058,-.124],[.064*s,.051,-.111])
+   oval(head,shadow,.106*s,.019,-.023,.008,.018,.007)
+   oval(head,'#e0cec0',.039*s,.042,-.121,.019,.006,.006,.1*s)
    oval(head,'#432e27',.037*s,.042,-.127,.008,.008,.003)
    oval(head,'#171418',.037*s,.042,-.13,.004,.006,.002)
    oval(head,'#ffffff',.037*s-.002,.045,-.132,.002,.002,.001)
@@ -191,7 +195,17 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     pipe(head,j%3?'#37211a':'#492e24',.015,[0,.067,.135],[x,.018,.175+z],[x+.017,-.104,.19+z],[x*.58+.042,-.216,.206+z*.48],[.027+x*.53,-.281,.19+z*.45])
    }
    oval(head,'#161622',0,.049,.158,.061,.026,.041)
-  }else oval(head,hair,0,.084,.069,.106,.121,.079)
+  }else {
+   oval(head,hair,0,.084,.069,.106,.121,.079)
+   for(const s of [-1,1]){
+    oval(head,hair,s*.096,.097,.001,.017,.055,.069)
+    if(variant!==1)pipe(head,'#48332b',.008,[s*.09,.038,-.036],[s*.088,-.013,-.057],[s*.059,-.055,-.092],[s*.016,-.07,-.106])
+   }
+   for(let k=-6;k<=6;k++){
+    const x=k*.013
+    pipe(head,hair,.016,[x,.139,-.084],[x+.015,.184,-.051],[x+.019,.17,.054])
+   }
+  }
  }else{
   shell(head,boot,[[.189,.038,.055,.015],[.17,.085,.095,.01],[.118,.112,.119,.005],[.055,.119,.124,-.003],[.006,.107,.115,-.016],[-.05,.084,.089,-.034],[-.082,.051,.053,-.053]])
   oval(head,skin,0,.041,-.101,.098,.05,.044)
@@ -260,9 +274,9 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   const mesh=new T.Mesh(geo,cloth);mesh.castShadow=true;mesh.receiveShadow=true;joint.add(mesh)
   for(const g of pieces)g.dispose()
  }
- if(civil){root.scale.set(.845,.911,.91);chest.scale.x=.89;head.scale.set(1.14,.97,.97)}
+ if(civil){root.scale.set(.845,.911,.91);chest.scale.x=.89;head.scale.set(1.04,.98,.98)}
  if(hero){chest.scale.x=.944;head.scale.x=1.029}
- if(driver)root.scale.set(.92,.96,.96)
+ if(driver){root.scale.set(.92,.96,.96);chest.scale.x=.91;head.scale.set(1.035,1.01,1)}
  if(thug)root.scale.set(variant===1?1.09:.94,variant===1?1:.965,1)
  // Analytic two-bone IK. Both end targets and bend poles are in chest space.
  function reach(l:typeof limbs[number],tip:T.Vector3,pole:T.Vector3){
@@ -316,11 +330,11 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   if(h?.wall){
    const cycle=h.climbPhase*Math.PI*2
    const over=Math.sin(h.ledge*Math.PI)
-   body.position.x=.061*Math.sin(cycle)*climb
-   body.position.y-=(.094+.028*Math.cos(cycle*2)+.17*over)*climb
-   body.position.z=carrying?.31*climb:-.018*climb
-   body.rotation.x=-.095*climb
-   chest.rotation.set(-(.095+.36*over)*climb,.14*Math.cos(cycle)*climb,.095*Math.sin(cycle)*climb)
+   body.position.x=.036*Math.sin(cycle)*climb
+   body.position.y-=(.079+.016*Math.cos(cycle*2)+.17*over)*climb
+   body.position.z=carrying?.31*climb:.048*climb
+   body.rotation.x=-.16*climb
+   chest.rotation.set(-(.095+.36*over)*climb,.082*Math.cos(cycle)*climb,.052*Math.sin(cycle)*climb)
    head.rotation.x=(.33-.16*over)*climb
   }
   if(h?.swimming){

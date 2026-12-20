@@ -7,7 +7,7 @@ export type Point={x:number,y:number,z:number}
 export const point=(x=0,y=0,z=0)=>({x,y,z})
 export const clamp=(v:number,l:number,h:number)=>Math.min(h,Math.max(l,v))
 export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
-export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,lift:0,use:0,wear:0,car:0,brake:false,jump:0,dodge:0,attack:0,power:0})
+export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,lift:0,destination:1,use:0,wear:0,car:0,brake:false,jump:0,dodge:0,attack:0,power:0})
 export type Input=ReturnType<typeof controls>
 export function random(seed:number){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
 let rand=random(62)
@@ -53,7 +53,7 @@ export function lakeFloor(x:number,z:number){
 export function ground(x:number,z:number,margin=0){return buildings.find(b=>Math.abs(x-b.x)<b.w+margin&&Math.abs(z-b.z)<b.d+margin)}
 export const start=point(0,32,4)
 export function hero(id:string,look:Look,slot=0){
- return {...start,upstairs:false,room:null as Door|null,wear:0,swimming:false,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,facade:-1,climbPhase:0,climbU:0,climbV:1,wallKey:0,ledge:0,regrip:0,rope:null as Point|null,length:0,
+ return {...start,floor:0,upstairs:false,room:null as Door|null,wear:0,swimming:false,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,facade:-1,climbPhase:0,climbU:0,climbV:1,wallKey:0,ledge:0,regrip:0,rope:null as Point|null,length:0,
   tension:0,arc:0,heading:0,bank:0,lean:0,tower:-1,links:0,latchDelay:0,coyote:.11,jumpBuffer:0,flipped:false,webCD:0,shot:-1,attackQueue:0,opponent:-1,closing:0,guard:0,impact:0,hits:0,spent:false,flip:0,dodge:0,hit:0,cd:0,punch:0,combo:0,land:0,step:0,last:controls(),cool:0}
 }
 export type Hero=ReturnType<typeof hero>
@@ -204,13 +204,14 @@ function crawl(p:Hero,i:Input,dt:number,carrying:boolean){
  const rise=i.swing?1:(i.z*c+i.x*sn)/mag,slide=(i.x*c-i.z*sn)/mag
  const prev=p[across],oldY=p.y
  const direction=fx||-fz
- v.y=approach(v.y,rise*(carrying?2.35:3.85),dt*22)
- v[across]=approach(v[across],slide*direction*(carrying?1.55:2.85),dt*22)
+ v.y=approach(v.y,rise*1.58,dt*7.6)
+ v[across]=approach(v[across],slide*direction*1.29,dt*7.6)
  p[across]=clamp(prev+v[across]*dt,b[across]-width+.46,b[across]+width-.46)
  p.y=Math.max(0,p.y+v.y*dt)
  const dy=p.y-oldY,du=(p[across]-prev)*direction,travel=Math.hypot(du,dy)
  if(travel>1e-6){
-  p.climbU=du/travel;p.climbV=dy/travel
+  const blend=1-Math.exp(-dt*15)
+  p.climbU+=(du/travel-p.climbU)*blend;p.climbV+=(dy/travel-p.climbV)*blend
   p.climbPhase=(p.climbPhase+travel/.98)%1
  }
  if(p.y>=b.y-1.21&&rise>0){
@@ -288,7 +289,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
    p.face=side==='x'?-sign*Math.PI/2:sign>0?0:Math.PI
    p.wallKey=dir?Math.atan2(i.x,i.z):0
    p.climbPhase=0;p.climbU=0;p.climbV=1;p.dodge=p.flip=p.lean=p.land=0
-   v.x=v.z=0;p.swimming=false;v.y=clamp(v.y,0,3.6)
+   v.x=v.z=0;p.swimming=false;v.y=clamp(v.y,0,1.58)
    Object.assign(p,pos);p.y=clamp(pos.y,.015,b.y-1.21)
    crawl(p,i,dt,carrying);return
   }

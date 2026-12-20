@@ -59,6 +59,9 @@ function shopTexture(){
   for(const x of [0,196,386,508,630,820,1012])c.fillRect(x,113,10,399)
   c.fillRect(0,111,1024,23);c.fillRect(0,465,1024,47);c.fillRect(390,192,242,12)
   c.fillStyle='#cbc3a7';for(const x of [490,530])c.fillRect(x,304,5,74)
+  c.fillStyle='#102325';c.fillRect(436,202,152,44)
+  c.strokeStyle='#8feac4';c.lineWidth=2;c.strokeRect(441,206,142,36)
+  c.fillStyle='#abffd3';c.textAlign='center';c.font='bold 26px Arial';c.fillText('O P E N',512,234)
   c.fillStyle=tone;c.fillRect(0,0,1024,115)
   c.fillStyle='#fbe7bc';c.textAlign='center';c.font='bold 66px Georgia';c.fillText(name,512,73)
   c.font='16px Arial';c.fillText(sub,512,99)
@@ -100,6 +103,16 @@ export function streets(scene:T.Scene,box:Box){
    }
    ledge(0,4.08,.04,width,.27,.46,stone)
    ledge(0,4.28,.12,width,.09,.4,'#cec2ae')
+   for(let floor=6;floor<=y-2;floor+=8){
+    ledge(1.83,floor-1.37,.68,3.48,.16,1.62,'#b6a897')
+    ledge(1.83,floor-.29,1.46,3.47,.066,.08,'#202833')
+    for(const side of [-1,1]){
+     ledge(1.83+side*1.69,floor-.29,.73,.065,.07,1.46,'#202833')
+     ledge(1.83+side*1.69,floor-.8,1.46,.065,1.06,.065,'#202833')
+    }
+    ledge(1.83,floor-.82,1.46,.045,1.06,.045,'#202833')
+    ledge(1.83,floor-.79,1.46,3.47,.032,.039,'#41454a')
+   }
    const bays=Math.round(width/3.8)
    for(let j=1;j<bays;j++)ledge(width*(j/bays-.5),y/2+2,.01,.155,y-4,.16,stone)
    for(let h=8;h<y-.6;h+=4){
@@ -169,7 +182,7 @@ export function pedestrians(scene:T.Scene){
   crowd.setMatrixAt(count,shape);crowd.setColorAt(count++,color.set(tone))
  }
  const pool=Array.from({length:6},(_,i)=>{
-  const figure=rig(defaults,i%3===0?'woman':'driver',i%3)
+  const figure=rig(defaults,i%2===0?'woman':'driver',i%3)
   scene.add(figure.root)
   return {figure,id:-1,actor:hero('walker',defaults)}
  })
@@ -191,7 +204,7 @@ export function pedestrians(scene:T.Scene){
    root.visible=true
    root.position.set(x,.012+.16*fall,z)
    root.rotation.set(0,-face,0)
-   root.scale.set(size*.94,size*.98,size)
+   root.scale.set(size*(pool.indexOf(entry)%2?.91:.84),size*.98,size*.96)
    entry.id=index
    actor.step=travel*(run?2.37:4.42)
    actor.v.x=down||hit?0:run?8:0

@@ -1,3 +1,65 @@
+# SKYLINE
+
+[Play SKYLINE in your browser](https://skyline-dusk-heroes.leftgazelle128.chatgpt.site/)
+
+Explore Port Aurora on foot, swing between towers, climb buildings, swim across the harbor, and drive through the city. Play solo or invite up to three friends with a room code.
+
+![Port Aurora at sunset](public/dusk.png)
+
+## Getting started
+
+Use Node.js 22.13 or newer and npm. From the repository root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local address printed by the development server. Choose **Shops** to try the storefronts, **Harbor** to swim, or **Street Patrol** to start beside traffic.
+
+## Controls
+
+| Action | Keyboard or mouse |
+| --- | --- |
+| Move, steer, crawl or swim | Arrow keys |
+| Look around | Drag or Page Up / Page Down |
+| Jump or push away from a wall | Space |
+| Swing | Hold Shift or right mouse button |
+| Fight | Hold F or left mouse button |
+| Web a criminal | C |
+| Special power | Q |
+| Dodge | Comma |
+| Enter or exit a car | G |
+| Brake | Space |
+| Enter a shop | Walk through an OPEN door |
+| Visit apartments | Select Elevator inside a shop |
+| Pause | Esc |
+
+Touch controls are available on mobile. Purchases use game credits and are stored in the browser.
+
+## Development
+
+The game uses TypeScript, Three.js, React, vinext, Cloudflare Workers and D1. WebRTC carries gameplay updates with an HTTP relay fallback. The room creator hosts the simulation.
+
+- `game/` contains rendering, animation, controls, physics and networking.
+- `app/` contains the menu, HUD and room endpoints.
+- `public/` contains the game artwork and textures.
+
+Run the production build and selected gameplay checks with
+
+```sh
+npm run build
+node --import tsx district-test.mjs
+node --import tsx contact-test.mjs
+node --import tsx motion-test.mjs
+node --import tsx life-test.mjs
+```
+
+The live deployment uses separate hosting configuration. The public copy includes the database binding name and excludes the private deployment identifier, credentials and player data.
+
+<details>
+<summary>Framework and hosting notes</summary>
+
 # vinext-starter
 
 A clean full-stack starter running on [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and Drizzle support.
@@ -131,3 +193,5 @@ The portable build runs Vinext directly without a host `timeout` command. The ma
 
 - [vinext Documentation](https://github.com/cloudflare/vinext)
 - [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+
+</details>

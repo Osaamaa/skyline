@@ -1,4 +1,4 @@
-import {shop,wardrobe} from './rooms'
+import {shop,wardrobe,overhang,takeaway} from './rooms'
 import {walker,entrance,nearby,brands} from './life'
 import * as T from 'three'
 import {web,shadow} from './effects'
@@ -173,7 +173,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const shot=line.clone();shot.geometry=line.geometry.clone()
   scene.add(figure.root,line,shot)
   figure.root.position.copy(p)
-  return {dress:wardrobe(figure),figure,line,shot,pulse,shade:shadow(scene),hand:1,links:-1}
+  return {cup:takeaway(figure.wrist),dress:wardrobe(figure),figure,line,shot,pulse,shade:shadow(scene),hand:1,links:-1}
  }
 
  const enemies=session.state.enemies.map((e)=>{
@@ -213,6 +213,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    else pos.copy(goal)
   }else pos.lerp(goal,pos.distanceToSquared(goal)>144?1:1-Math.exp(-dt*19))
  }
+ let stepSound=-1
  let radius=chaseRange,prevHits=0,duelSide=1
  const lead=new T.Vector3()
  let last=start,acc=0,prevLinks=0,prevHp=100,prevScore=0,prevCD=0,prevPunch=0,until=0
@@ -265,6 +266,8 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    actor.dress(p.wear)
    figure.root.visible=me.room?p.room?.cx===me.room.cx&&p.room?.cz===me.room.cz&&p.y===me.y:!p.room
    follow(figure.root.position,p,dt)
+   const offset=overhang(p)
+   if(offset)figure.root.position.set(p.x-offset*Math.sin(p.face),p.y,p.z+offset*Math.cos(p.face))
    const a=figure.root.rotation.y
    figure.root.rotation.y=a+Math.atan2(Math.sin(-p.face-a),Math.cos(-p.face-a))*(1-Math.exp(-dt*(p.guard?32:17)))
    if(p.wall||p.car>=0)figure.root.rotation.y=-p.face
@@ -288,6 +291,12 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
     figure.root.rotation.y=-model.angle
    }
    figure.pose(t,p,false,false,leftLine?bound:p.rope||bound||handle,leftLine?p.rope!:p.rope?bound:undefined,contactPoint,motion)
+   actor.cup.visible=p===me&&market.coffee&&p.grounded&&p.car<0&&!p.punch&&!p.swimming&&!p.webCD
+   if(actor.cup.visible){
+    const l=figure.arms[1]
+    l.arm.rotation.set(.15,0,.18);l.elbow.rotation.set(1.34,0,0)
+    actor.cup.quaternion.copy(l.hand.getWorldQuaternion(new T.Quaternion()).invert())
+   }
    contact(shade,figure.root.position,p.room?p.y:ground(p.x,p.z)?.y||0);shade.visible=shade.visible&&!p.swimming&&figure.root.visible
    function beam(wire:typeof line,end:Point|undefined,side:number,u:number){
     wire.visible=!!end
@@ -350,7 +359,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   lead.lerp(goal,1-Math.exp(-dt*7))
   focus.copy(player.position).add(lead);focus.y+=me.swimming?1.43:1.23
   if(me.impact)focus.y+=Math.sin(me.impact*50)*me.impact*.48
-  const range=me.room?3.36:me.wall?3.36:car?(stage===2?6.65+speed*.047:3.86)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:4.46)+Math.min(2.55,speed*.081)
+  const range=me.room?3.36:me.wall?4.14:car?(stage===2?6.65+speed*.047:3.86)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:4.46)+Math.min(2.55,speed*.081)
   chaseRange+=(range-chaseRange)*ease
   let clearance=chaseRange
   const fov=(cam.aspect<1?72:62)+clamp((speed-12)*.33,0,7)
@@ -415,6 +424,8 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const steer=mobile?'Steer with the stick':'Steer with ↑ ↓ ← →'
   let tip=''
   if(me.wall){
+   const beat=Math.floor(me.climbPhase*2)
+   if(beat!==stepSound&&!me.ledge){sound(beat?128:149,51,.096,.049);stepSound=beat}
    node('goal').textContent=me.ledge?'Pulling up':'Wall crawl'
    tip=mobile?'Stick to crawl • Release to hold • Tap jump to leap':'Arrows to crawl • Release to hold • Space to leap off'
   }else if(car){
@@ -438,12 +449,12 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   else if(now-start<18000)tip=mobile?'Left stick to run • Hold chain to swing':'Arrow keys to move • Space to jump • Hold Shift to swing'
   if(me.room){
    node('goal').textContent=brands[me.room.shop][0]+'  ·  '+market.funds+' credits'
-   if(me.upstairs)node('goal').textContent='Sky Lounge'
-   tip=me.upstairs?'Use the lift to shop or exit to the street':mobile?'Tap an item to buy or wear it':'Move with arrows  •  Select a garment to buy or wear'
+   if(me.upstairs)node('goal').textContent=market.suite
+   tip=me.upstairs?'Elevator to change floors  •  Exit to street':me.room.shop===1?'Choose clothing to buy or wear':'Choose an item to buy  •  Bag to view purchases'
   }else if(me.swimming){
    node('goal').textContent='Swimming'
    tip=mobile?'Stick to swim  •  Jump to leap out':'Arrows to swim  •  Space to leap out'
-  }else if(market.door)tip=mobile?'Tap Enter to visit the shop':'Press E to enter the shop'
+  }else if(market.door&&!me.wall)tip=brands[market.door.shop][0]+'  •  OPEN  •  Walk through the door'
   else if(!car&&me.grounded&&Math.max(Math.abs(me.x),Math.abs(me.z))>329)tip='Walk into the harbor to swim across'
   else if(!car&&me.grounded&&nearby(s,me,2.82).some(w=>!w.down)&&nearest>3)tip=mobile?'Hold swords to fight':'Hold F to fight'
   node('prompt').textContent=tip

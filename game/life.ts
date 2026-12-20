@@ -5,7 +5,7 @@ export const brands=[
  ['PAIN D’OR','BOULANGERIE','#704426'],['FORMA','FURNITURE    STUDIO','#38393b'],
  ['PARKSIDE','FRESH    MARKET','#375036'],['SALT','KITCHEN    &    BAR','#20384b']
 ]
-export const shopId=(x:number,z:number,face:number,slot:number)=>Math.abs(x/52*31+z/52*17+1040+face*5+slot*3+1)%8
+export const shopId=(x:number,z:number,face:number,slot:number)=>!x&&!z&&!face&&slot===-1?0:Math.abs(x/52*31+z/52*17+1040+face*5+slot*3+1)%8
 export type Door=Point&{face:number,slot:number,shop:number,cx:number,cz:number}
 export function entrance(p:Hero):Door|null{
  if(p.room||p.car>=0||p.y>1.35||(!p.grounded&&!p.wall)||p.rope)return null
@@ -21,27 +21,39 @@ export function entrance(p:Hero):Door|null{
  }
  return null
 }
+export function walkIn(p:Hero,i:Input,door:Door){
+ const nx=[0,1,0,-1][door.face],nz=[1,0,-1,0][door.face]
+ const dx=p.x-door.x,dz=p.z-door.z
+ const c=Math.cos(i.yaw),s=Math.sin(i.yaw)
+ const toward=-nx*(c*i.x+s*i.z)-nz*(s*i.x-c*i.z)
+ return !p.wall&&!p.regrip&&!p.dodge&&!i.swing&&i.jump===p.last.jump&&toward>.38&&
+  Math.abs(dx*nz-dz*nx)<1.04&&dx*nx+dz*nz<.42
+}
+export function floorCount(door:Door){
+ return Math.max(2,Math.floor(((buildings.find(b=>b.x===door.cx&&b.z===door.cz)?.y||16)-4)/4))
+}
 export function indoors(p:Hero,i:Input,dt:number){
- if(i.use!==p.last.use){
-  if(p.room){
-   const {x,z,face}=p.room
-   Object.assign(p,{x,z,y:0,face:Math.PI-face*Math.PI/2,room:null,upstairs:false,v:point(),regrip:.4})
+ const c=Math.cos(i.yaw),s=Math.sin(i.yaw),k=3.7/Math.max(1,Math.hypot(i.x,i.z))
+ const use=i.use!==p.last.use
+ if(p.room){
+  const {x,z,face,cx,cz}=p.room
+  if(use||(!p.floor&&Math.abs(p.x-cx)<1.25&&p.z>cz+4.15&&s*i.x-c*i.z>.4)){
+   Object.assign(p,{x,z,y:0,face:Math.PI-face*Math.PI/2,room:null,floor:0,upstairs:false,v:point(),regrip:.65})
    return true
   }
+ }else{
   const door=entrance(p)
-  if(door){
-   p.room=door;p.wall=false;p.grounded=true;p.ledge=0;p.facade=-1
-   Object.assign(p,{x:door.cx,z:door.cz+2.6,y:1600+20*(door.face*3+door.slot+1),face:0,v:point(),guard:0,punch:0,closing:0,hit:0,dodge:0,land:0,webCD:0,opponent:-1})
-   return true
-  }
+  if(!door||(!use&&!walkIn(p,i,door)))return false
+  p.room=door;p.wall=false;p.grounded=true;p.ledge=0;p.facade=-1
+  Object.assign(p,{x:door.cx,z:door.cz+2.6,y:1600+20*(door.face*3+door.slot+1),face:0,v:point(),guard:0,punch:0,closing:0,hit:0,dodge:0,land:0,webCD:0,opponent:-1})
+  return true
  }
- if(!p.room)return false
  if(i.lift!==p.last.lift){
-  p.upstairs=!p.upstairs
-  p.y+=p.upstairs?300:-300
+  p.floor=clamp(Math.round(i.destination),0,floorCount(p.room))
+  p.upstairs=p.floor>0
+  p.y=p.floor?1900+p.floor*16:1600+20*(p.room.face*3+p.room.slot+1)
   p.x=p.room.cx;p.z=p.room.cz+2.6;p.face=0;p.v=point();return true
  }
- const c=Math.cos(i.yaw),s=Math.sin(i.yaw),k=3.7/Math.max(1,Math.hypot(i.x,i.z))
  const x=p.x,z=p.z
  p.x=clamp(x+(c*i.x+s*i.z)*k*dt,p.room.cx-3.42,p.room.cx+3.42)
  p.z=clamp(z+(s*i.x-c*i.z)*k*dt,p.room.cz-1.75,p.room.cz+4.3)

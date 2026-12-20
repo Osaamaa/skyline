@@ -26,10 +26,10 @@ for(const angle of [0,Math.PI/2,Math.PI,3*Math.PI/2]){
   }
  }
 }
-Object.assign(p,hero('one',defaults),point(0,0,ground(0,0).d+.45))
+Object.assign(p,hero('one',defaults),point(3,0,ground(0,0).d+.45))
 i.z=1
 let climbed=false
-for(let n=0;n<650;n++){
+for(let n=0;n<1450;n++){
  tick(s,map,1/60);actor.pose(s.time,p)
  if(p.wall)climbed=true
  if(climbed&&p.grounded)break

@@ -95,15 +95,15 @@ export function city(scene:T.Scene){
    if(Math.max(Math.abs(x),Math.abs(z))<740)sides[4].push([x,b.y/2,z,b.w*2,b.y,b.d*2,'#d9d6da'])
   }
  }
- const opening=new T.Vector4(0,0,0,0),residents=apartments(scene,opening)
+ const opening=Array.from({length:3},()=>new T.Vector4(0,0,0,0)),residents=apartments(scene,opening)
  sides.forEach((a,i)=>{
   const m=new T.MeshPhongMaterial({map:walls,specular:0x685549,shininess:32,emissive:0x100c11})
   m.customProgramCacheKey=()=>'facade-'+i
   m.onBeforeCompile=shader=>{
    const tile=i%4
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-    vec3 localRoom=abs(worldV-opening.xyz);
-    if(localRoom.y<1.39&&((opening.w==1.&&localRoom.x<.08&&localRoom.z<3.7)||(opening.w==2.&&localRoom.z<.08&&localRoom.x<3.7)))discard;
+    for(int slot=0;slot<3;slot++){vec4 opening=windowsOpen[slot];vec3 localRoom=abs(worldV-opening.xyz);
+    if(localRoom.y<1.39&&((opening.w==1.&&localRoom.x<.08&&localRoom.z<3.7)||(opening.w==2.&&localRoom.z<.08&&localRoom.x<3.7)))discard;}
     vec2 cell=vec2(${(tile%2)*.5},${tile<2?.5:0});
     vec2 design=vec2(vMapUv.x,fract(worldV.y/${tile===3?'24.0':'32.0'}));
     vec4 paint=texture2D(map,cell+.003+design*.494);
@@ -120,10 +120,10 @@ export function city(scene:T.Scene){
     diffuseColor.rgb*=mix(frame,glazing,glass);
     diffuseColor.rgb*=mix(.58,1.07,smoothstep(0.,48.,worldV.y));
     `)
-   shader.uniforms.opening={value:opening}
+   shader.uniforms.windowsOpen={value:opening}
    shader.uniforms.city={value:reflection}
    shader.vertexShader='varying vec3 worldV; varying float instanceWidth;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ninstanceWidth=length(instanceMatrix*vec4(normal.z,0.,normal.x,0.)); worldV = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;')
-   shader.fragmentShader='varying vec3 worldV; varying float instanceWidth; uniform vec4 opening; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   shader.fragmentShader='varying vec3 worldV; varying float instanceWidth; uniform vec4 windowsOpen[3]; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 rd=reflect(normalize(worldV-cameraPosition),inverseTransformDirection(normal,viewMatrix));
     vec2 coords=vec2(atan(rd.z,rd.x)*.15915+.5,rd.y*.5+.5);
     outgoingLight+=texture2D(city,coords).rgb*glass*(.18+.32*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.));

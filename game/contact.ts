@@ -48,23 +48,23 @@ export function cling(root:T.Group,body:T.Group,chest:T.Group,l:Limb,h:Hero,carr
  const target=(parent:T.Group,v:T.Vector3)=>parent.worldToLocal(root.localToWorld(v))
  const old=[leg,knee,ankle,arm,elbow,hand].map(j=>j.quaternion.clone())
  // Draw a knee over the parapet before straightening the supporting leg.
- const footX=s*.254+foot.shift*h.climbU*.72
- const shoe=vec(footX,.486+foot.shift*h.climbV,-.289+.148*foot.lift)
+ const footX=s*.285+foot.shift*h.climbU*.91
+ const shoe=vec(footX,.389+foot.shift*h.climbV,-.289+.104*foot.lift)
  if(top){
   const kneeUp=ease((top-(s===1?.05:.32))/.39)
   shoe.y+=(.60-shoe.y)*kneeUp
   shoe.z-=.14*kneeUp
  }
- solve(leg,knee,.445,.443,target(body,shoe),vec(s*1.25,.64,.12))
+ solve(leg,knee,.445,.443,target(body,shoe),vec(s*.87,.69,-.18))
  orient(knee,root,ankle,Math.PI*.5*(1-mount),-.12*s)
  if(!freeHand&&(!carrying||s===1)){
-  const x=s*.315+palm.shift*h.climbU
-  const wrist=vec(x,1.565+palm.shift*h.climbV,-.322+.16*palm.lift)
+  const x=s*.317+palm.shift*h.climbU
+  const wrist=vec(x,1.53+palm.shift*h.climbV,-.322+.106*palm.lift)
   if(top){
    wrist.y+=(1.18-.39*mount-wrist.y)*ease(top/.24)
    wrist.z-=.085*ease(top/.22)
   }
-  solve(arm,elbow,.306,.283,target(chest,wrist),vec(1.12*s,-.47,.83))
+  solve(arm,elbow,.306,.283,target(chest,wrist),vec(.78*s,-.67,.69))
   orient(elbow,root,hand,Math.PI-.12,-s*.16)
  }
  if(release)[leg,knee,ankle,arm,elbow,hand].forEach((j,n)=>j.quaternion.slerp(old[n],release))

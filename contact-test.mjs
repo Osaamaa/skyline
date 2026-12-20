@@ -31,7 +31,7 @@ for(let n=0;n<1140;n++){
 }
 console.log('Grip count and error',seen,worst)
 const wall=ground(0,0)
-Object.assign(p,hero('host',defaults),point(0,0,wall.d+1))
+Object.assign(p,hero('host',defaults),point(3,0,wall.d+1))
 i.z=1
 let planted=0,slide=0,gap=0
 const prev=new Map()
