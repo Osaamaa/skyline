@@ -1,13 +1,11 @@
+import {brands,shopId,nearby,paths} from './life'
+import {hero,defaults,dist,type State} from './sim'
+import {rig} from './rig'
 import * as T from 'three'
 import {buildings,lakes,random} from './sim'
 
 type Box=(x:number,y:number,z:number,w:number,h:number,d:number,color:string)=>unknown
-const brands=[
- ['EMBER','COFFEE    &    ROASTERY','#642f28'],['NORTH','OUTDOOR    GOODS','#204442'],
- ['MIRA','STUDIO    FLORAL','#663d50'],['ARCHIVE','BOOKS    +    VINYL','#293247'],
- ['PAIN D’OR','BOULANGERIE','#704426'],['FORMA','FURNITURE    STUDIO','#38393b'],
- ['PARKSIDE','FRESH    MARKET','#375036'],['SALT','KITCHEN    &    BAR','#20384b']
-]
+
 function shopTexture(){
  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=2048
  const c=canvas.getContext('2d')!,rand=random(44)
@@ -88,9 +86,9 @@ export function streets(scene:T.Scene,box:Box){
    const px=x+nx*depth,pz=z+nz*depth
    const ledge=(u:number,h:number,v:number,a:number,b:number,c:number,color:string)=>
     box(px+u*nz+v*nx,h,pz-u*nx+v*nz,nx?c:a,b,nx?a:c,color)
-   const size=width/3,shops=brands.map((_,i)=>i)
+   const size=width/3
    for(let n=-1;n<=1;n++){
-    const u=size*n,index=shops.splice(Math.floor(rand()*shops.length),1)[0]
+    const u=size*n,index=shopId(x,z,face,n)
     matrix.makeRotationY(angle).scale(scale.set(size,4,1)).setPosition(px+nz*u+nx*.012,2,pz-nx*u+nz*.012)
     panels.setMatrixAt(count,matrix);uv.setXY(count++,index%2,3-Math.floor(index/2))
     ledge(u,3.04,.19,size-.35,.135,.49,brands[index][2])
@@ -111,11 +109,11 @@ export function streets(scene:T.Scene,box:Box){
   }
  }
  panels.count=count;scene.add(panels)
- const clock={value:0}
+ const clock={value:0},wake={value:new T.Vector2(1000,1000)}
  const water=new T.InstancedMesh(new T.CircleGeometry(1,96).rotateX(-Math.PI/2),new T.ShaderMaterial({
-  uniforms:{clock},vertexShader:'varying vec3 wp;void main(){wp=(instanceMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
+  uniforms:{clock,wake},vertexShader:'varying vec3 wp;void main(){wp=(instanceMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}',
   fragmentShader:`
-   uniform float clock;varying vec3 wp;
+   uniform float clock;uniform vec2 wake;varying vec3 wp;
    void main(){
     vec2 p=wp.xz;float t=clock;
     float ripple=sin(p.x*1.8+p.y*6.+t*1.3)+.55*sin(p.x*3.-p.y*12.+t*2.4)+.45*sin(p.y*24.+sin(p.x*4.+t)*2.);
@@ -124,7 +122,9 @@ export function streets(scene:T.Scene,box:Box){
     vec3 sky=mix(vec3(.03,.075,.104),vec3(.8,.42,.25),horizon);
     sky=mix(sky,vec3(.11,.28,.43),smoothstep(.32,.9,ray.y));
     float glint=pow(max(0.,dot(ray,normalize(vec3(-.183,.177,-1.)))),95.);
-    gl_FragColor=vec4(mix(vec3(.018,.13,.14),sky,.16+.52*pow(1.-abs(ray.y),2.))+vec3(2.,1.,.45)*glint+.014*ripple,1.);
+    float ring=length(p-wake);
+    float foam=(1.-smoothstep(.3,1.82,ring))*smoothstep(.64,.98,sin(ring*24.-t*7.+ripple));
+    gl_FragColor=vec4(vec3(.51,.69,.74)*foam+mix(vec3(.018,.13,.14),sky,.16+.52*pow(1.-abs(ray.y),2.))+vec3(2.,1.,.45)*glint+.014*ripple,1.);
     #include <colorspace_fragment>
    }`
  }),lakes.length)
@@ -147,7 +147,13 @@ export function streets(scene:T.Scene,box:Box){
   }
  })
  scene.add(water)
- return (time:number)=>{clock.value=time}
+ const sea=new T.InstancedMesh(new T.PlaneGeometry().rotateX(-Math.PI/2),water.material,4)
+ for(let k=0;k<4;k++){
+  const sign=k%2?1:-1
+  sea.setMatrixAt(k,k<2?matrix.makeScale(600,1,1876).setPosition(sign*638,-.035,0):matrix.makeScale(676,1,600).setPosition(0,-.035,sign*638))
+ }
+ scene.add(sea)
+ return (time:number,p:import("./sim").Hero)=>{clock.value=time;wake.value.set(p.swimming?p.x:1000,p.z)}
 }
 // Pedestrians share a single dynamic batch. Their route is a rounded loop
 // around the pavement. The host clock keeps the walk cycles in sync.
@@ -162,26 +168,53 @@ export function pedestrians(scene:T.Scene){
   shape.makeRotationX(angle).scale(scale.set(w,h,d)).setPosition(x,y,z).premultiply(base)
   crowd.setMatrixAt(count,shape);crowd.setColorAt(count++,color.set(tone))
  }
- const paths=Array.from({length:169*5},(_,i)=>({
-  x:(Math.floor(i/5)%13-6)*52,z:(Math.floor(i/65)-6)*52,dir:i%2?1:-1,
-  speed:1.04+rand()*.54,offset:(i%5+rand()*.64)*30,size:.91+rand()*.14,
-  coat:['#993f37','#346274','#9d825b','#343642','#d1b697','#774952','#585b40'][Math.floor(rand()*7)],
-  skin:['#bb795a','#e2ac83','#86543d','#af6849'][i%4],hair:['#57352a','#211c22','#3e2b24','#976644','#241a18'][i%5],
-  denim:i%3?'#263449':'#403d3b',long:i%3===1
- }))
- const length=34,quarter=length+Math.PI
- return (t:number,focus:T.Vector3)=>{
+ const pool=Array.from({length:6},(_,i)=>{
+  const figure=rig(defaults,i%3===0?'woman':'driver',i%3)
+  scene.add(figure.root)
+  return {figure,id:-1,actor:hero('walker',defaults)}
+ })
+ return (t:number,focus:T.Vector3,state:State)=>{
   count=0
-  if(focus.y<72)for(const p of paths){
-   if(Math.abs(p.x-focus.x)>86||Math.abs(p.z-focus.z)>86)continue
-   const travel=t*p.speed,at=((p.offset+p.dir*travel)%(4*quarter)+4*quarter)%(4*quarter)
-   const n=Math.floor(at/quarter),u=at%quarter,turn=Math.max(0,(u-length)/2)
-   const a=n*Math.PI/2,cos=Math.round(Math.cos(a)),sin=Math.round(Math.sin(a))
-   const r=2+p.dir*.46,along=Math.min(u,length)-17+r*Math.sin(turn),out=17+r*Math.cos(turn)
-   const x=p.x+along*cos+out*sin,z=p.z+along*sin-out*cos
-   if((x-focus.x)**2+(z-focus.z)**2>65**2)continue
+  const close=nearby(state,focus,68).sort((a,b)=>dist(a,focus)-dist(b,focus))
+  const featured=close.filter(w=>dist(w,focus)<15||w.down||w.hit).slice(0,pool.length)
+  for(const member of pool){
+   if(!featured.some(w=>w.index===member.id))member.id=-1
+   member.figure.root.visible=false
+  }
+  for(const w of featured){
+   const {index,x,z,face,travel,run,down,hit}=w
+   const entry=pool.find(m=>m.id===index)||pool.find(m=>m.id<0)!
+   const {figure:f,actor}=entry
+   const size=paths()[index].size
+   const fall=Math.min(1,down*2,(6-down)*4),flinch=Math.sin(Math.PI*hit/.58)
+   const root=f.root
+   root.visible=true
+   root.position.set(x,.012+.16*fall,z)
+   root.rotation.set(0,-face,0)
+   root.scale.set(size*.94,size*.98,size)
+   entry.id=index
+   actor.step=travel*(run?2.37:4.42)
+   actor.v.x=down||hit?0:run?8:0
+   f.pose(t,actor)
+   if(!run&&!hit&&!down){
+    for(const l of f.arms){
+     const u=l.s*Math.cos(actor.step)
+     l.leg.rotation.x=.13+.39*u
+     l.knee.rotation.x=-.23-.65*Math.max(0,-l.s*Math.sin(actor.step))
+     l.ankle.rotation.x=-l.leg.rotation.x-l.knee.rotation.x
+     l.arm.rotation.x=-.14-.32*u
+    }
+   }
+   if(run&&!down)f.head.rotation.y=.55*Math.sin(t*4)
+   f.body.rotation.x+=flinch*.57+fall*1.51
+   f.body.position.y-=fall*.94
+   if(flinch||fall)for(const l of f.arms)l.arm.rotation.z+=l.s*(flinch*.46+fall*.75)
+  }
+  for(const w of close){
+   if(featured.includes(w)||w.down)continue
+   const {travel,x,z,face,index}=w,p=paths()[index]
    const phase=travel*4.44,hip=.948-.031*Math.cos(phase*2),shirt=p.coat,skin=p.skin
-   base.makeRotationY(-a-turn-p.dir*Math.PI/2).scale(scale.setScalar(p.size)).setPosition(x,.015,z)
+   base.makeRotationY(-face).scale(scale.setScalar(p.size)).setPosition(x,.015,z)
    part(0,.002,0,.35,.01,.5,'#53515a')
    part(0,hip,0,.189,.137,.142,p.denim)
    part(0,hip+.21,-.021,.208,.324,.152,shirt,-.06)

@@ -12,7 +12,7 @@ Object.assign(p,hero('host',defaults))
 for(let n=0;n<1200;n++){
  c.swing=n%100<80;c.z=1;c.yaw=Math.floor(n/300)*1.57
  advance(1)
- assert.ok(Number.isFinite(p.y)&&p.y>=-.69&&Math.abs(p.x)<=346)
+ assert.ok(Number.isFinite(p.y)&&p.y>=-1.1&&Math.abs(p.x)<=390)
  if(p.rope){held++;if(last!==p.rope)swaps++}
  last=p.rope
 }

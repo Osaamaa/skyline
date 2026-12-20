@@ -49,7 +49,7 @@ function contour(rings:Ring[],n:number){
  return g
 }
 export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='hero',variant=0){
- const hero=role==='hero',civil=role==='woman',thug=role==='enemy',driver=role==='driver',detail=hero||civil?28:12
+ const hero=role==='hero',civil=role==='woman',thug=role==='enemy',driver=role==='driver',detail=hero?28:12
  const root=new T.Group(),body=group(root,0,.977),chest=group(body,0,.12),head=group(chest,0,.595)
  const black='#0d121c',belt='#232733',steel='#657184',trim='#394559',boot='#1a202e',skin=civil?'#c98e6c':variant===2?'#84482e':'#ad6745'
  const accent=hero?look.color:civil?'#bc7840':driver?['#405874','#647372','#7d5750'][variant]:['#773b32','#35434e','#605644'][variant]
@@ -67,7 +67,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
   geo.deleteAttribute('uv')
   parts.get(g)!.push(geo)
  }
- const oval=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.SphereGeometry(1,hero||civil?18:10,civil?14:9).scale(w,h,d),x,y,z,rz,rx)
+ const oval=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.SphereGeometry(1,hero?18:10,hero?11:8).scale(w,h,d),x,y,z,rz,rx)
  const box=(g:T.Group,c:string,x:number,y:number,z:number,w:number,h:number,d:number,rz=0,rx=0)=>part(g,c,new T.BoxGeometry(w,h,d),x,y,z,rz,rx)
  const shell=(g:T.Group,c:string,profile:Ring[])=>part(g,c,contour(profile,detail))
  const band=(g:T.Group,c:string,y:number,h:number,w:number,d:number,z=0)=>shell(g,c,[[y+h/2,w*.96,d*.96,z],[y+h*.4,w,d,z],[y-h*.4,w,d,z],[y-h/2,w*.96,d*.96,z]])
@@ -323,6 +323,11 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
    chest.rotation.set(-(.095+.36*over)*climb,.14*Math.cos(cycle)*climb,.095*Math.sin(cycle)*climb)
    head.rotation.x=(.33-.16*over)*climb
   }
+  if(h?.swimming){
+   body.position.y=.955+Math.sin(t*4)*.035
+   body.rotation.set(-1.22,.025*Math.sin(t*5),.13*Math.cos(t*5))
+   chest.rotation.set(0,0,0);head.rotation.set(1.04,.24*Math.sin(t*5),0)
+  }
   if(duck){
    chest.rotation.x-=.55*duck
    body.position.y-=.102*duck
@@ -396,13 +401,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     leg.rotation.set(low?1.51:.04,0,.23*s);knee.rotation.x=low?-2.74:-.17
    }
    if(fall){arm.rotation.z=s*.82;knee.rotation.x=-.12}
-   if(civil&&!held){
-    const wave=.5+.5*Math.sin(t*1.94)
-    arm.rotation.z=s===1?1.94+.43*wave:-.18
-    arm.rotation.x=s===1?.29:-.28
-    elbow.rotation.x=s===1?.69:1.27
-    hand.rotation.z=s===1?.45*Math.sin(6*t):0
-   }
+
    if(seated&&!civil){
     leg.rotation.x+=seated*(1.69-leg.rotation.x)
     knee.rotation.x+=seated*(-1.46-knee.rotation.x)
@@ -455,6 +454,14 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
     const localGrip=elbow.worldToLocal(motion.collar[s>0?0:1].clone()).sub(hand.position).normalize()
     hand.quaternion.slerp(new T.Quaternion().setFromUnitVectors(vec(0,-1,0),localGrip),grip)
    }
+   if(h?.swimming){
+    const moving=Math.hypot(h.v.x,h.v.z)>.3,stroke=t*(moving?5.4:2.5)+(s>0?0:Math.PI)
+    leg.rotation.set(.22*Math.sin(2*stroke+s),0,.1*s)
+    knee.rotation.set(-.28-.23*Math.sin(2*stroke+s-.6),0,0)
+    ankle.rotation.set(-.73,0,0)
+    arm.rotation.set(moving?stroke:.6+.52*Math.sin(stroke),0,s*(moving?.36:1.21))
+    elbow.rotation.set(.43+.31*Math.sin(stroke),0,0)
+   }
    if(h?.wall)cling(root,body,chest,l,h,carrying,!!target)
    const history=previous[s>0?1:0]
    // Ease between the two launchers without delaying contact or breaking a rescue grip.
@@ -464,7 +471,7 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'|'driver'='her
    history.upper.copy(arm.quaternion);history.lower.copy(elbow.quaternion)
   }
  }
- return {root,body,chest,socket,pose,wrist:limbs[1].hand,arms:limbs}
+ return {root,body,chest,head,socket,pose,wrist:limbs[1].hand,arms:limbs}
 }
 export function preview(el:HTMLElement,look:Look){
  const r=new T.WebGLRenderer({alpha:true,antialias:true}),scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.01,15)

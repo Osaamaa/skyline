@@ -1,4 +1,4 @@
-const letters:Record<string,string>={KeyG:'car',Space:'jump',ShiftLeft:'swing',ShiftRight:'swing',KeyR:'swing',Period:'web',KeyC:'web',Numpad2:'web',Slash:'attack',KeyF:'attack',Numpad1:'attack',Backspace:'power',KeyQ:'power',Numpad3:'power',Comma:'dodge',KeyZ:'dodge',Numpad0:'dodge'}
+const letters:Record<string,string>={KeyE:'use',Enter:'use',KeyG:'car',Space:'jump',ShiftLeft:'swing',ShiftRight:'swing',KeyR:'swing',Period:'web',KeyC:'web',Numpad2:'web',Slash:'attack',KeyF:'attack',Numpad1:'attack',Backspace:'power',KeyQ:'power',Numpad3:'power',Comma:'dodge',KeyZ:'dodge',Numpad0:'dodge'}
 export const command=(code:string)=>letters[code]
 export const isMotion=(key:string)=>key.startsWith('Arrow')||['KeyW','KeyA','KeyS','KeyD','PageUp','PageDown','Home'].includes(key)
 export function axes(keys:Set<string>){

@@ -1,6 +1,7 @@
+import {apartments} from './rooms'
 import {streets,pedestrians} from './streets'
 import * as T from 'three'
-import {buildings,parks,random,lakes} from './sim'
+import {buildings,parks,random,lakes,type State,type Hero} from './sim'
 function texture(w:number,h:number,paint:(c:CanvasRenderingContext2D)=>void){
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h
  paint(canvas.getContext('2d')!)
@@ -85,18 +86,24 @@ export function city(scene:T.Scene){
   }
   if(y>87){box(x,y+2,z,8,4,8,'#54556a');box(x,y+9,z,.32,15,.32,'#47424e');box(x,y+16.6,z,.5,.4,.5,'#ff4229')}
  }
- for(let i=0;i<230;i++){
-  const x=rand()*1150-575,z=rand()*1150-575
-  if(Math.abs(x)<382&&Math.abs(z)<382)continue
-  const h=20+rand()*135
-  sides[i%5].push([x,h/2,z,15+rand()*26,h,18+rand()*21,'#b7b5bf'])
+ // Opposite bank, visible before the water crossing wraps.
+ for(const sx of [-780,0,780])for(const sz of [-780,0,780]){
+  if(!sx&&!sz)continue
+  box(sx,-.28,sz,676,.5,676,'#555666')
+  for(const b of buildings){
+   const x=b.x+sx,z=b.z+sz
+   if(Math.max(Math.abs(x),Math.abs(z))<740)sides[4].push([x,b.y/2,z,b.w*2,b.y,b.d*2,'#d9d6da'])
+  }
  }
+ const opening=new T.Vector4(0,0,0,0),residents=apartments(scene,opening)
  sides.forEach((a,i)=>{
   const m=new T.MeshPhongMaterial({map:walls,specular:0x685549,shininess:32,emissive:0x100c11})
   m.customProgramCacheKey=()=>'facade-'+i
   m.onBeforeCompile=shader=>{
    const tile=i%4
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+    vec3 localRoom=abs(worldV-opening.xyz);
+    if(localRoom.y<1.39&&((opening.w==1.&&localRoom.x<.08&&localRoom.z<3.7)||(opening.w==2.&&localRoom.z<.08&&localRoom.x<3.7)))discard;
     vec2 cell=vec2(${(tile%2)*.5},${tile<2?.5:0});
     vec2 design=vec2(vMapUv.x,fract(worldV.y/${tile===3?'24.0':'32.0'}));
     vec4 paint=texture2D(map,cell+.003+design*.494);
@@ -113,9 +120,10 @@ export function city(scene:T.Scene){
     diffuseColor.rgb*=mix(frame,glazing,glass);
     diffuseColor.rgb*=mix(.58,1.07,smoothstep(0.,48.,worldV.y));
     `)
+   shader.uniforms.opening={value:opening}
    shader.uniforms.city={value:reflection}
    shader.vertexShader='varying vec3 worldV; varying float instanceWidth;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ninstanceWidth=length(instanceMatrix*vec4(normal.z,0.,normal.x,0.)); worldV = (modelMatrix * instanceMatrix * vec4(transformed,1.)).xyz;')
-   shader.fragmentShader='varying vec3 worldV; varying float instanceWidth; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+   shader.fragmentShader='varying vec3 worldV; varying float instanceWidth; uniform vec4 opening; uniform sampler2D city;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
     vec3 rd=reflect(normalize(worldV-cameraPosition),inverseTransformDirection(normal,viewMatrix));
     vec2 coords=vec2(atan(rd.z,rd.x)*.15915+.5,rd.y*.5+.5);
     outgoingLight+=texture2D(city,coords).rgb*glass*(.18+.32*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.));
@@ -125,7 +133,7 @@ export function city(scene:T.Scene){
  })
  batch(roofs,cube,new T.MeshLambertMaterial({map:concrete}))
  const ripple=streets(scene,box),walk=pedestrians(scene)
- box(0,-1.1,0,1300,1,1300,'#40637e')
+ box(0,-4,0,1300,1,1300,'#40637e')
  for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++){
   const x=i*52,z=j*52
   const lake=lakes.some(l=>l.x===x&&l.z===z)
@@ -213,8 +221,9 @@ export function city(scene:T.Scene){
  const foliage=new T.PlaneGeometry(2.54,2.54)
  for(const angle of [0,Math.PI/2])batch(trees,foliage.clone().rotateY(angle).rotateX(.12),leaves,false)
  batch(trees,foliage.rotateX(-Math.PI/2),leaves,false)
- return {key,reflection,update(t:number,target:T.Vector3){
-  ripple(t);walk(t,target)
+ return {key,reflection,update(t:number,target:T.Vector3,state:State,me:Hero){
+  residents(me,t)
+  ripple(t,me);walk(t,target,state)
   sky.position.copy(target);key.target.position.copy(target);key.position.copy(target).addScaledVector(sunDir,140)
  }}
 }

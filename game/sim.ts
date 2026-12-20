@@ -1,3 +1,4 @@
+import {indoors,nearby,walker,scare,respond,type Door,type Reaction} from './life'
 import {abandon,fleet,interact,vehicles,clearLane,skirt} from './motor.ts'
 export const powers=['Air Dash','Shockwave','Tether Trap']
 export const defaults={name:'Rook',color:'#e63c26',mask:0,pattern:0,power:0,glow:true}
@@ -6,7 +7,7 @@ export type Point={x:number,y:number,z:number}
 export const point=(x=0,y=0,z=0)=>({x,y,z})
 export const clamp=(v:number,l:number,h:number)=>Math.min(h,Math.max(l,v))
 export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
-export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,car:0,brake:false,jump:0,dodge:0,attack:0,power:0})
+export const controls=()=>({x:0,z:0,yaw:0,swing:false,web:0,aim:-1,lift:0,use:0,wear:0,car:0,brake:false,jump:0,dodge:0,attack:0,power:0})
 export type Input=ReturnType<typeof controls>
 export function random(seed:number){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
 let rand=random(62)
@@ -37,18 +38,22 @@ export function district(x:number,z:number){
  z<-204?'North Heights':x<-204?'West End':x>204?'East Market':z>204?'Southbank':'Downtown'
 }
 export function lakeFloor(x:number,z:number){
+ if(Math.max(Math.abs(x),Math.abs(z))>338){
+  if(Math.abs(z)>338&&[-130,26,130].some(cx=>Math.abs(x-cx)<6))return 0
+  return -1.1
+ }
  for(const l of lakes){
   const dx=x-l.x,dz=z-l.z
   if(Math.abs(dx)<1.55)continue
   const r=Math.hypot(dx/17,dz/15)
-  if(r<1)return -Math.min(.68,(1-r)*4,(Math.abs(dx)-1.55)*.6)
+  if(r<1)return -Math.min(1.1,(1-r)*6,(Math.abs(dx)-1.55)*.85)
  }
  return 0
 }
 export function ground(x:number,z:number,margin=0){return buildings.find(b=>Math.abs(x-b.x)<b.w+margin&&Math.abs(z-b.z)<b.d+margin)}
 export const start=point(0,32,4)
 export function hero(id:string,look:Look,slot=0){
- return {...start,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,facade:-1,climbPhase:0,climbU:0,climbV:1,wallKey:0,ledge:0,regrip:0,rope:null as Point|null,length:0,
+ return {...start,upstairs:false,room:null as Door|null,wear:0,swimming:false,x:slot*1.6,id,look,car:-1,seated:0,v:point(),face:0,hp:100,score:0,grounded:true,wall:false,facade:-1,climbPhase:0,climbU:0,climbV:1,wallKey:0,ledge:0,regrip:0,rope:null as Point|null,length:0,
   tension:0,arc:0,heading:0,bank:0,lean:0,tower:-1,links:0,latchDelay:0,coyote:.11,jumpBuffer:0,flipped:false,webCD:0,shot:-1,attackQueue:0,opponent:-1,closing:0,guard:0,impact:0,hits:0,spent:false,flip:0,dodge:0,hit:0,cd:0,punch:0,combo:0,land:0,step:0,last:controls(),cool:0}
 }
 export type Hero=ReturnType<typeof hero>
@@ -57,7 +62,7 @@ function foe(i:number){
  return {...point(x,y,z),home:point(x,y,z),pin:null as Point|null,from:point(),variant:i%3,pace:0,guard:0,wind:0,stagger:0,blow:0,target:"",hp:90,face:0,step:0,hit:0,trap:0,attack:0,dead:0}
 }
 export type Enemy=ReturnType<typeof foe>
-export function initial(){return {cars:fleet(),players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),time:0}}
+export function initial(){return {reactions:{} as Record<number,Reaction>,cars:fleet(),players:[] as Hero[],enemies:Array.from({length:8},(_,i)=>foe(i)),time:0}}
 export type State=ReturnType<typeof initial>
 export function remove(s:State,id:string){const p=s.players.find(p=>p.id===id);if(p)abandon(s,p);s.players=s.players.filter(p=>p.id!==id)}
 
@@ -218,7 +223,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
  const wasGrounded=p.grounded
  const v=p.v,old=p.last,fx=Math.sin(i.yaw),fz=-Math.cos(i.yaw)
  const len=Math.max(1,Math.hypot(i.x,i.z)),x=(-fz*i.x+fx*i.z)/len,z=(fx*i.x+fz*i.z)/len
- const speed=(p.punch&&p.opponent>=0)||p.closing?0:p.y<-.05?3.6:carrying?8.7:9.6,dir=Math.hypot(x,z),dx=dir?x/dir:fx,dz=dir?z/dir:fz
+ const speed=(p.punch&&p.opponent>=0)||p.closing?0:p.y<-.05?4.7:carrying?8.7:9.6,dir=Math.hypot(x,z),dx=dir?x/dir:fx,dz=dir?z/dir:fz
  for(const k of ['regrip','flip','dodge','hit','cd','punch','land','cool','latchDelay','webCD','jumpBuffer','attackQueue','guard','impact'] as const)p[k]=Math.max(0,p[k]-dt)
  if(p.grounded||p.wall){p.coyote=.115;p.flipped=false}
  else p.coyote=Math.max(0,p.coyote-dt)
@@ -243,7 +248,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
    p.heading=p.face+Math.PI;p.regrip=.32;p.facade=-1;p.wall=false
   }else{crawl(p,i,dt,carrying);return}
  }
- if(i.dodge!==old.dodge&&!p.cool&&p.grounded){
+ if(i.dodge!==old.dodge&&!p.cool&&p.grounded&&!p.swimming){
   p.dodge=.32;p.cool=.78;v.x=dx*(carrying?13:17);v.z=dz*(carrying?13:17)
  }
  if(wasGrounded||(!old.swing&&i.swing&&dir)){
@@ -283,19 +288,19 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
    p.face=side==='x'?-sign*Math.PI/2:sign>0?0:Math.PI
    p.wallKey=dir?Math.atan2(i.x,i.z):0
    p.climbPhase=0;p.climbU=0;p.climbV=1;p.dodge=p.flip=p.lean=p.land=0
-   v.x=v.z=0;v.y=clamp(v.y,0,3.6)
+   v.x=v.z=0;p.swimming=false;v.y=clamp(v.y,0,3.6)
    Object.assign(p,pos);p.y=clamp(pos.y,.015,b.y-1.21)
    crawl(p,i,dt,carrying);return
   }
  }
- // Bleed off outward speed over the last stretch of the waterfront.
+ // Cross the harbor into the next copy of the connected district.
  for(const axis of ['x','z'] as const){
-  if(pos[axis]*v[axis]>0&&Math.abs(pos[axis])>324){
-   const limit=Math.max(0,346-Math.abs(pos[axis]))*1.65
-   v[axis]=clamp(v[axis],-limit,limit)
+  if(Math.abs(pos[axis])>390){
+   if(p.rope)detach(p,.15)
+   pos[axis]-=Math.sign(pos[axis])*780
   }
  }
- p.x=clamp(pos.x,-346,346);p.z=clamp(pos.z,-346,346)
+ p.x=pos.x;p.z=pos.z
  const floor=ground(p.x,p.z,.379)?.y??lakeFloor(p.x,p.z)
  if(pos.y<=floor){
   if(!p.grounded&&v.y<-5)p.land=.23
@@ -306,7 +311,7 @@ function move(p:Hero,i:Input,dt:number,carrying:boolean){
   if(p.grounded&&dir)p.face=Math.atan2(x,-z)
   else if(!p.grounded&&Math.hypot(v.x,v.z)>1)p.face=Math.atan2(v.x,-v.z)
  }
- p.y=pos.y
+ p.y=pos.y;p.swimming=p.grounded&&floor<-.74
  p.step+=dt*(p.wall?13:Math.min(13.8,Math.hypot(v.x,v.z)*2.12))
 }
 
@@ -368,7 +373,7 @@ function damage(p:Hero,e:Enemy,power:boolean){
  if(e.hp<=0){e.dead=23;e.trap=0;p.score+=100}
 }
 function melee(s:State,p:Hero,i:Input,dt:number){
- if(!p.grounded||p.wall||p.dodge||p.rope||p.webCD>.61){
+ if(p.swimming||!p.grounded||p.wall||p.dodge||p.rope||p.webCD>.61){
   p.attackQueue=p.closing=p.punch=p.guard=0;p.opponent=-1;return
  }
  if(i.attack!==p.last.attack)p.attackQueue=.33
@@ -382,6 +387,11 @@ function melee(s:State,p:Hero,i:Input,dt:number){
    const score=distance-(n===p.opponent&&p.guard>0?.32:0)
    if(score<best){best=score;id=n}
   })
+  for(const w of nearby(s,p,2.82)){
+   if(w.down||!clearStrike(p,w))continue
+   const score=dist(p,w)+.14
+   if(score<best){best=score;id=100+w.index}
+  }
   p.opponent=id;p.spent=false
   if(id<0&&(i.x||i.z))return
   p.combo=p.guard>0&&!s.enemies[id]?.trap?(p.combo+1)%3:1
@@ -393,7 +403,8 @@ function melee(s:State,p:Hero,i:Input,dt:number){
    p.punch=duration(p.combo)
   }
  }
- const e=s.enemies[p.opponent]
+ const person=p.opponent>=100?walker(s,p.opponent-100):null
+ const e=person?{...person,dead:person.down}:s.enemies[p.opponent]
  if(!e||e.dead||!clearStrike(p,e)){p.closing=0;return}
  const space=stance(p.combo)
  if(p.closing||p.punch||p.guard&&dist(p,e)<1.45&&!i.x&&!i.z){
@@ -410,19 +421,24 @@ function melee(s:State,p:Hero,i:Input,dt:number){
  stepTo(p,e,space,dt*1.85)
  if(elapsed>=contactTime(p.combo)){
   p.spent=true
-  if(dist(p,e)<=reach(p.combo)&&!e.dead&&clearStrike(p,e))damage(p,e,false)
+  if(dist(p,e)<=reach(p.combo)&&!e.dead&&clearStrike(p,e)){
+   if(person){scare(s,person,p,true);p.hits++;p.impact=.125}
+   else damage(p,s.enemies[p.opponent],false)
+  }
  }
 }
 export function tick(s:State,inputs:Map<string,Input>,dt:number){
  s.time+=dt
  for(const p of s.players){
   const i=inputs.get(p.id)||p.last
+  p.wear=Math.min(15,Math.max(0,i.wear|0))
+  if(indoors(p,i,dt)){p.last={...i};continue}
   if(i.car!==p.last.car){
    interact(s,p,solid)
   }
   if(p.car>=0){p.last={...i};continue}
   move(p,i,dt,false)
-  if(i.web!==p.last.web&&!p.webCD){
+  if(i.web!==p.last.web&&!p.webCD&&!p.swimming){
    p.shot=webTarget(s,p,i.yaw,i.aim)
    if(p.shot>=0){
     const e=s.enemies[p.shot]
@@ -441,6 +457,7 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
   }
   p.last={...i}
  }
+ respond(s,dt)
  vehicles(s,inputs,solid,dt)
  s.enemies.forEach((e,n)=>{
   if(e.dead){
@@ -519,7 +536,7 @@ export function tick(s:State,inputs:Map<string,Input>,dt:number){
 }
 function blocked(x:number,z:number,y:number){return (ground(x,z,y?-.7:.34)?.y||0)!==y}
 function solid(x:number,z:number,margin:number){
- if(Math.abs(x)+margin>346||Math.abs(z)+margin>346)return true
+ if(Math.abs(x)+margin>338||Math.abs(z)+margin>338)return true
  if(ground(x,z,margin+.42))return true
  // Keep tires off the lawns and tree beds.
  return lakes.some(l=>Math.abs(l.x-x)<19+margin&&Math.abs(l.z-z)<19+margin)||parks.some(p=>Math.abs(p.x-x)<19+margin&&Math.abs(p.z-z)<19+margin)

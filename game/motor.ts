@@ -8,7 +8,7 @@ export function fleet(){
  return Array.from({length:64},(_,n)=>{
   const horizontal=n%32>=16,dir=n%2?1:-1,lane=n<32?Math.floor(n%16/2)-4:[-6,-5,-3,-1,0,2,4,5][Math.floor(n%16/2)]
   const across=52*lane+26+dir*2.6
-  const along=n===6?-20:n===38?214:((n%32*113+(n>=32?346:0)+28)%692)-346
+  const along=n===6?-20:n===38?214:((n%32*113+(n>=32?346:0)+28)%674)-337
   return {x:horizontal?along:across,z:horizontal?across:along,y:0,
    yaw:horizontal?dir*Math.PI/2:dir>0?0:Math.PI,speed:9+n%4,turn:0,
    owner:'',npc:true,wait:0,brake:false,door:0,stage:0,age:0,side:-1,away:0,exchange:false,walkX:0,walkZ:0,walkYaw:0}
@@ -29,7 +29,7 @@ function fits(c:Car,p:Location,r:number){
  return Math.abs(side)<1.01+r&&Math.abs(ahead)<2.29+r
 }
 export function nearCar(s:State,p:Hero){
- if(!p.grounded||p.wall||p.y>.15||p.rope||p.dodge||p.car>=0)return -1
+ if(p.room||p.swimming||!p.grounded||p.wall||p.y>.15||p.rope||p.dodge||p.car>=0)return -1
  let closest=5.1,target=-1
  s.cars.forEach((c,n)=>{
   if(c.owner||Math.abs(c.x-p.x)>5.1||Math.abs(c.z-p.z)>5.1)return
@@ -188,7 +188,7 @@ function cruise(s:State,c:Car,n:number,dt:number){
  c.speed=Math.min(clearance/dt,approach(c.speed,speed,(c.brake?10:3.3)*dt))
  const pos=carPoint(c,0,dt*c.speed)
  c.x=pos.x;c.z=pos.z
- for(const k of ['x','z'] as const)if(Math.abs(c[k])>346)c[k]-=692*Math.sign(c[k])
+ for(const k of ['x','z'] as const)if(Math.abs(c[k])>337)c[k]-=674*Math.sign(c[k])
 }
 export function vehicles(s:State,inputs:Map<string,Input>,solid:Solid,dt:number){
  s.cars.forEach((c,n)=>{

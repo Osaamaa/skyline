@@ -1,3 +1,5 @@
+import {shop,wardrobe} from './rooms'
+import {walker,entrance,nearby,brands} from './life'
 import * as T from 'three'
 import {web,shadow} from './effects'
 import {command,axes,isMotion} from './keys'
@@ -10,7 +12,7 @@ import {Session,type Ticket} from './network'
 import {clamp,controls,dist,ground,tick,defaults,type Point,type Look,type Hero} from './sim'
 type Prefs={sound:boolean,quality:string,touch?:boolean}
 export type Running=ReturnType<typeof play>
-export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exit:(reason:string)=>void,menu:()=>void,street=false){
+export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exit:(reason:string)=>void,menu:()=>void,street=false,mode='solo'){
  let mobile=prefs.touch??(navigator.maxTouchPoints>0)
  const renderer=new T.WebGLRenderer({antialias:!mobile&&prefs.quality!=="Low",powerPreference:'high-performance'})
  const view=renderer.domElement
@@ -19,9 +21,12 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  const cars=traffic(scene,town.reflection)
  const node=(id:string)=>el.querySelector<HTMLElement>('#'+id)!
  const input=controls(),session=new Session(look,input,ticket,exit),keys=new Set<string>()
+ if(mode==='shops')Object.assign(session.state.players[0],{x:0,y:0,z:ground(0,0)!.d+2.4})
+ if(mode==='harbor')Object.assign(session.state.players[0],{x:0,y:0,z:-334})
  if(street&&session.host){Object.assign(session.state.players[0],streetStart)}
  const signal=new AbortController(),on={signal:signal.signal}
  const audio=window.AudioContext?new AudioContext():null
+ const stores=shop(scene,el,input,signal.signal)
  function sound(from:number,to:number,duration=.16,volume=.07){
   if(!prefs.sound||!audio)return
   const osc=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime
@@ -51,6 +56,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   cam.aspect=width/height;cam.fov=cam.aspect<1?72:62;cam.updateProjectionMatrix()
  }
  resize();const observer=new ResizeObserver(resize);observer.observe(el);window.addEventListener('resize',resize,on)
+ let slow=0,adapted=false
  const start=performance.now()
  let paused=false,pitch=.18,yaw=0,drag=-1,joy=-1,tx=0,ty=0,jx=0,jy=0,ax=0,az=0
  const stick=node('stick'),knob=stick.firstElementChild as HTMLElement
@@ -70,6 +76,8 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   if(paused)return
   if(audio?.state==='suspended')void audio.resume()
   const self=session.state.players.find(p=>p.id===session.id)
+  if(k==='use'){input.use++;return}
+  if(self?.room)return
   if(k==='car'){
    input.car++
    if(self&&self.car<0&&nearCar(session.state,self)<0)notice('Stand in front of a car or beside a stopped car',1800)
@@ -165,9 +173,9 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const shot=line.clone();shot.geometry=line.geometry.clone()
   scene.add(figure.root,line,shot)
   figure.root.position.copy(p)
-  return {figure,line,shot,pulse,shade:shadow(scene),hand:1,links:-1}
+  return {dress:wardrobe(figure),figure,line,shot,pulse,shade:shadow(scene),hand:1,links:-1}
  }
- const civShade=shadow(scene)
+
  const enemies=session.state.enemies.map((e)=>{
   const r=rig(defaults,'enemy',e.variant);scene.add(r.root)
   r.root.position.copy(e);return {...r,trap:web(scene),shade:shadow(scene)}
@@ -212,6 +220,10 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  function frame(now:number){
   const dt=clamp((now-last)/1000,0,.15);last=now
   if(paused&&!ticket)return
+  if(!adapted&&prefs.quality!=='High'){
+   slow=dt>.055?slow+1:Math.max(0,slow-1)
+   if(slow>9){renderer.setPixelRatio(Math.min(.69,renderer.getPixelRatio()));adapted=true}
+  }
   input.brake=touchBrake||keys.has('Space')
   const arrows=axes(keys)
   yaw+=(Number(keys.has('PageDown'))-Number(keys.has('PageUp')))*dt*2.45
@@ -239,6 +251,9 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    if(now-start>58000)exit('Host did not respond. Please rejoin.')
    return
   }
+  const market=stores.update(me,t)
+  if(market.changed){yaw=me.room?0:me.face;pitch=.16;lead.set(0,0,0);reset()}
+  el.classList.toggle('shopping',!!me.room)
   for(const m of markers.values())m.hidden=true
   for(const [id,r] of people)if(!s.players.some(p=>p.id===id)){
    scene.remove(r.figure.root,r.line,r.shot,r.pulse,r.shade);clear(r.shot);clear(r.shade);clear(r.figure.root);clear(r.line);clear(r.pulse);people.delete(id)
@@ -247,6 +262,8 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   for(const p of s.players){
    if(!people.has(p.id))people.set(p.id,character(p))
    const actor=people.get(p.id)!,{figure,line,shot,pulse,shade}=actor
+   actor.dress(p.wear)
+   figure.root.visible=me.room?p.room?.cx===me.room.cx&&p.room?.cz===me.room.cz&&p.y===me.y:!p.room
    follow(figure.root.position,p,dt)
    const a=figure.root.rotation.y
    figure.root.rotation.y=a+Math.atan2(Math.sin(-p.face-a),Math.cos(-p.face-a))*(1-Math.exp(-dt*(p.guard?32:17)))
@@ -259,7 +276,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
     actor.hand=side<0?0:1
    }
    const leftLine=p.rope&&actor.hand===0
-   const rival=s.enemies[p.opponent]
+   const rival=p.opponent>=100?walker(s,p.opponent-100):s.enemies[p.opponent]
    const contactPoint=rival&&dist(p,rival)<1.45?rival:undefined
    const vehicle=s.cars[p.car]
    const atDoor=vehicle&&vehicle.age>0&&((vehicle.stage===1&&vehicle.age<.53))
@@ -271,7 +288,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
     figure.root.rotation.y=-model.angle
    }
    figure.pose(t,p,false,false,leftLine?bound:p.rope||bound||handle,leftLine?p.rope!:p.rope?bound:undefined,contactPoint,motion)
-   contact(shade,figure.root.position,ground(p.x,p.z)?.y||0)
+   contact(shade,figure.root.position,p.room?p.y:ground(p.x,p.z)?.y||0);shade.visible=shade.visible&&!p.swimming&&figure.root.visible
    function beam(wire:typeof line,end:Point|undefined,side:number,u:number){
     wire.visible=!!end
     if(!end)return
@@ -311,7 +328,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*(stage===2?7.8:4.8)))
    pitch+=((car?.245:.19)-pitch)*ease
   }
-  const rival=s.enemies[me.opponent]
+  const rival=me.opponent>=100?walker(s,me.opponent-100):s.enemies[me.opponent]
   const duel=me.guard>0&&rival&&dist(me,rival)<2.9&&me.grounded&&!me.dodge
   const flight=!me.grounded&&!me.wall
   if(duel&&Math.abs(orbit)<.06){
@@ -321,7 +338,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const side=duel?duelSide*clamp(Math.abs(Math.cos(me.face-yaw))*1.03-.21,0,.82):
    0
   orbit+=(side-orbit)*(1-Math.exp(-dt*(duel?8:5)))
-  downTilt+=((me.wall?-.25:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
+  downTilt+=((me.wall?-.25:me.swimming?.24:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
   const elevation=clamp(pitch+downTilt,-.78,1.25)
   if(car){
    const center=stage===2?1:.59
@@ -331,9 +348,9 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   else if(flight)goal.set(me.v.x*.032,me.v.y*.018,me.v.z*.032)
   else goal.set(0,0,0)
   lead.lerp(goal,1-Math.exp(-dt*7))
-  focus.copy(player.position).add(lead);focus.y+=1.23
+  focus.copy(player.position).add(lead);focus.y+=me.swimming?1.43:1.23
   if(me.impact)focus.y+=Math.sin(me.impact*50)*me.impact*.48
-  const range=me.wall?3.36:car?(stage===2?6.65+speed*.047:3.86)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:4.46)+Math.min(2.55,speed*.081)
+  const range=me.room?3.36:me.wall?3.36:car?(stage===2?6.65+speed*.047:3.86)*(cam.aspect<1?1.28:1):duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:4.46)+Math.min(2.55,speed*.081)
   chaseRange+=(range-chaseRange)*ease
   let clearance=chaseRange
   const fov=(cam.aspect<1?72:62)+clamp((speed-12)*.33,0,7)
@@ -341,17 +358,23 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   // The combat camera frames both fighters without changing arrow-key direction.
   const viewYaw=yaw+orbit
   for(let r=.4;r<=chaseRange;r+=.21){
+   if(me.room){
+    const dx=focus.x-me.room.cx-Math.sin(viewYaw)*Math.cos(elevation)*r,dz=focus.z-me.room.cz+Math.cos(viewYaw)*Math.cos(elevation)*r
+    if(Math.abs(dx)>4.4||dz>6.45||dz< -3.2){clearance=Math.max(.5,r-.18);break}
+    continue
+   }
    const b=ground(focus.x-Math.sin(viewYaw)*Math.cos(elevation)*r,focus.z+Math.cos(viewYaw)*Math.cos(elevation)*r,.12)
    if(b&&b.y>focus.y+Math.sin(elevation)*r){clearance=Math.max(.27,r-.23);break}
   }
   radius=Math.min(clearance,radius+(clearance-radius)*(1-Math.exp(-dt*9)))
   cam.position.set(-Math.sin(viewYaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(viewYaw)*Math.cos(elevation)).multiplyScalar(radius).add(focus)
   cam.position.y=Math.max(cam.position.y,(ground(cam.position.x,cam.position.z)?.y||0)+.26)
+  if(me.room)cam.position.y=clamp(cam.position.y,me.y+.4,me.y+4.32)
   cam.lookAt(focus);cam.updateMatrixWorld()
-  town.update(t,focus)
-  for(const p of s.players)if(p!==me)label(p.id,p.look.name,p,2.5,'#adebff')
+  town.update(t,focus,s,me)
+  for(const p of s.players)if(p!==me&&people.get(p.id)?.figure.root.visible)label(p.id,p.look.name,p,2.5,'#adebff')
   const aim=node('aim')
-  const target=car||me.webCD?-1:webTarget(s,me,yaw)
+  const target=car||me.room||me.swimming||me.webCD?-1:webTarget(s,me,yaw)
   let nearest=Infinity,near=-1
   s.enemies.forEach((e,i)=>{
    const r=enemies[i],d=dist(me,e)
@@ -368,7 +391,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    if(!r.root.visible)return
    if(!car&&d<22&&(i!==target||e.wind))label('e'+i,e.trap?'Pinned · '+Math.ceil(e.trap)+'s':e.wind?(mobile?'Dodge!':'Dodge  [,]'):e.hp<90?e.hp+' HP':'Hostile',e,2.21,e.trap?'#9cdbff':e.wind?'#ffe261':'#ff8779')
   })
-  if(!car&&available<0&&near>=0&&nearest>=22&&near!==target)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
+  if(!me.room&&!car&&available<0&&near>=0&&nearest>=22&&near!==target)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
   aim.style.display='none';highlighted=-1
   if(target>=0){
    const e=s.enemies[target],close=dist(me,e)<3
@@ -405,7 +428,6 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    node('goal').textContent=offer.speed>.3?'Car stopping':'Car stopped'
    tip=mobile?'Tap the car button to drive':'Press G to '+(offer.npc?'take the car':'get in')
   }
-  else if(Math.max(Math.abs(me.x),Math.abs(me.z))>315)tip=mobile?'City edge • Steer back toward the towers':'City edge • Use the arrows to turn back'
   else if(input.swing||me.rope)tip=steer+(mobile||mouseSwing?' • Release to coast':' • Release Shift to coast')
   else if(flight)tip=steer+(mobile?' • Hold chain to swing':' • Hold Shift to swing')
   else if(nearest<=2.82)tip=mobile?'Hold swords to fight • » Dodge':'Hold / or left click to fight • C to web • Comma (,) to dodge'
@@ -414,12 +436,22 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   else if(me.y<-.035)tip=mobile?'Tap jump to leap out of the water':'Space to leap out of the water'
   else if(me.y<.3)tip=mobile?'Stand in front of a car to stop it':'Stand in front of a car • Press G to drive'
   else if(now-start<18000)tip=mobile?'Left stick to run • Hold chain to swing':'Arrow keys to move • Space to jump • Hold Shift to swing'
+  if(me.room){
+   node('goal').textContent=brands[me.room.shop][0]+'  ·  '+market.funds+' credits'
+   if(me.upstairs)node('goal').textContent='Sky Lounge'
+   tip=me.upstairs?'Use the lift to shop or exit to the street':mobile?'Tap an item to buy or wear it':'Move with arrows  •  Select a garment to buy or wear'
+  }else if(me.swimming){
+   node('goal').textContent='Swimming'
+   tip=mobile?'Stick to swim  •  Jump to leap out':'Arrows to swim  •  Space to leap out'
+  }else if(market.door)tip=mobile?'Tap Enter to visit the shop':'Press E to enter the shop'
+  else if(!car&&me.grounded&&Math.max(Math.abs(me.x),Math.abs(me.z))>329)tip='Walk into the harbor to swim across'
+  else if(!car&&me.grounded&&nearby(s,me,2.82).some(w=>!w.down)&&nearest>3)tip=mobile?'Hold swords to fight':'Hold F to fight'
   node('prompt').textContent=tip
   node('health').style.width=clamp(me.hp,0,100)+'%'
   node('score').textContent=me.score+' pts'
   node('cool').textContent=me.cd?Math.ceil(me.cd)+'s':'Ready'
   node('hit').style.opacity=String(me.hit*2)
-  if(me.score>prevScore){notice('Criminal defeated  +100');sound(490,1040,.36)}
+  if(me.score>prevScore){stores.earn((me.score-prevScore)/4);notice('Criminal defeated  +100');sound(490,1040,.36)}
   if(me.links>prevLinks)sound(925,125,.22,.056)
   if(me.punch>prevPunch)sound(260,72,.15,.036)
   if(me.hits>prevHits){sound(138,32,.19,.23);sound(370,63,.082,.083)}
@@ -431,10 +463,11 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   renderer.render(scene,cam)
  }
  renderer.setAnimationLoop(frame)
- return {isHost:session.host,pause,settings(p:Prefs){prefs=p;mobile=prefs.touch??(navigator.maxTouchPoints>0);resize()},stop(){
-  el.classList.remove('driving');engine?.stop();signal.abort();observer.disconnect();session.close();renderer.setAnimationLoop(null)
+ return {isHost:session.host,pause,settings(p:Prefs){adapted=false;slow=0;prefs=p;mobile=prefs.touch??(navigator.maxTouchPoints>0);resize()},stop(){
+  if(signal.signal.aborted)return
+  el.classList.remove('driving','shopping');engine?.stop();signal.abort();observer.disconnect();session.close();renderer.setAnimationLoop(null)
   if(document.pointerLockElement===view)document.exitPointerLock()
-  clear(scene);town.reflection.dispose();town.key.shadow.dispose();renderer.dispose();view.remove();audio?.close()
+  clear(scene);town.reflection.dispose();town.key.shadow.dispose();renderer.dispose();view.remove();if(audio&&audio.state!=='closed')void audio.close()
   node('markers')?.replaceChildren()
  }}
 }

@@ -5,7 +5,7 @@ import {defaults,powers,type Look} from '../game/sim'
 import {enter,leave,type Ticket} from '../game/network'
 import type {Running} from '../game/play'
 const moves=[Wind,Radio,Tornado]
-const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Web a nearby criminal','C','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Enter or exit car','G','Car'],['Climb • release to grip','↑ ↓ ← →','Stick'],['Drive • reverse • steer','↑ ↓ ← →','Left stick'],['Brake','Space','Brake'],['Pause • free mouse','Esc','Pause']]
+const help=[['Enter or leave shop','E / Enter','Enter / Exit'],['Swim','Arrow keys','Left stick'],['Fight nearby people','Hold F','Hold swords'],['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Web a nearby criminal','C','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Enter or exit car','G','Car'],['Climb • release to grip','↑ ↓ ← →','Stick'],['Drive • reverse • steer','↑ ↓ ← →','Left stick'],['Brake','Space','Brake'],['Pause • free mouse','Esc','Pause']]
 const colors=['#e63c26','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
 const base={sound:true,quality:'Auto',touch:undefined as boolean|undefined}
 export default function Page(){
@@ -46,15 +46,15 @@ export default function Page(){
   game.current?.stop();game.current=null
   setActive(false);setRoom('');open('');report(reason);loading(false)
  }
- async function start(mode:'solo'|'create'|'join'|'street'){
+ async function start(mode:'solo'|'create'|'join'|'street'|'shops'|'harbor'){
   if(busy)return
   report('');loading(true);open('')
   let ticket:Ticket|null=null
   try{
    const m=await import('../game/play')
-   if(mode!=='solo'&&mode!=='street')ticket=await enter(mode,code)
+   if(mode==='create'||mode==='join')ticket=await enter(mode,code)
    setActive(true);setRoom(ticket?.code||'')
-   game.current=m.play(host.current!,look,prefs,ticket,exit,()=>show('Pause'),mode==='street')
+   game.current=m.play(host.current!,look,prefs,ticket,exit,()=>show('Pause'),mode==='street',mode)
    loading(false)
   }catch(e){if(ticket)leave(ticket);exit(e instanceof Error?e.message:'Could not start. Try again.')}
  }
@@ -69,6 +69,7 @@ export default function Page(){
    <button className="profile" onClick={()=>show('Hero')}><b>{look.name}</b><Pencil size={15}/><em/><Power style={{color:look.color}} size={20}/>{powers[look.power]}</button>
    <div className="options">
     <button className="row hot" onClick={()=>start('solo')}><Play fill="currentColor"/>Play Solo<ChevronRight/></button>
+    <div className="districts"><button className="row" onClick={()=>start('shops')}><Shirt/>Shops</button><button className="row" onClick={()=>start('harbor')}><Wind/>Harbor</button></div>
     <button className="row street" onClick={()=>start('street')}><CarFront/>Street Patrol<ChevronRight/></button>
     <button className="row" onClick={()=>start('create')}><UserPlus/>Create Room<ChevronRight/></button>
     <button className="row" onClick={()=>{setCode('');show('Join Room')}}><Users/>Join Room<ChevronRight/></button>
@@ -102,7 +103,7 @@ export default function Page(){
    <label>Special ability</label><div className="powers">{moves.map((Icon,i)=><button key={i} onClick={()=>wear({...look,power:i})} className={look.power===i?'selected':''}><Icon/>{powers[i]}</button>)}</div>
    <p>{['Launch forward at high speed.','Blast nearby enemies away.','Bind nearby enemies for five seconds.'][look.power]}</p>
    <button className="row hot" onClick={close}><Check/>Save Hero<ChevronRight/></button></div></div>}
-  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Face a criminal or get close to pin them for six seconds with C. Move in close and hold attack to finish the fight. Explore the lakes, shopping streets and parks. In Street Patrol, stop a car and press G to drive. Move against a wall to start climbing and jump to push off.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
+  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Face a criminal or get close to pin them for six seconds with C. Move in close and hold attack to finish the fight. Walk up to a glass door and press E to shop. Win fights against criminals to earn credits. Swim across the harbor to reach the opposite bank. In Street Patrol, stop a car and press G to drive. Move against a wall to start climbing and jump to push off.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
   {(panel==='Settings'||panel==='Pause')&&<>
    {active&&<button className="row hot" onClick={close}><Play/>Resume<ChevronRight/></button>}
    {room&&<p>Room {room} · Online play continues while this menu is open.</p>}
