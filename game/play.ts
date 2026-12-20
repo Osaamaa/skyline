@@ -38,10 +38,11 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  const start=performance.now()
  let paused=false,pitch=.18,yaw=0,drag=-1,joy=-1,tx=0,ty=0,jx=0,jy=0,ax=0,az=0
  const stick=node('stick'),knob=stick.firstElementChild as HTMLElement
- let mouseSwing=false,touchSwing=false
+ let mouseSwing=false,touchSwing=false,touchAttack=false
+ let left=false,travel=0,mouseStruck=false,nextStrike=0,highlighted=-1
  const swing=()=>input.swing=mouseSwing||touchSwing||keys.has('ShiftLeft')||keys.has('ShiftRight')||keys.has('KeyR')
  function reset(){
-  keys.clear();ax=az=0;mouseSwing=touchSwing=input.swing=false;joy=drag=-1;knob.style.transform='';input.x=input.z=0
+  keys.clear();left=touchAttack=false;ax=az=0;mouseSwing=touchSwing=input.swing=false;joy=drag=-1;knob.style.transform='';input.x=input.z=0
   el.querySelectorAll('.pressed').forEach(b=>b.classList.remove('pressed'))
  }
  function pause(p:boolean){paused=p;reset()}
@@ -54,11 +55,14 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   if(audio?.state==='suspended')void audio.resume()
   if(k==='jump'||k==='power'||k==='dodge'||k==='rescue'||k==='attack'||k==='web')input[k]++
   if(k==='jump'||k==='dodge')sound(150,410)
+  if(k==='attack')nextStrike=performance.now()+260
   if(k==='web'){
+   input.aim=highlighted
    const s=session.state,p=s.players.find(p=>p.id===session.id)
    if(!p)return
    if(p.rope&&s.carrier===p.id)notice('Release the swing line to fire',1000)
-   else if(!p.webCD&&webTarget(s,p,yaw)<0)notice('Face a criminal within 36 m',1200)
+   else if(p.webCD)notice('Web recharging',450)
+   else if(webTarget(s,p,yaw)<0)notice('Face a criminal within 36 m',1200)
   }
  }
  window.addEventListener('keydown',e=>{
@@ -76,14 +80,19 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  window.addEventListener('blur',reset,on)
  window.addEventListener('pagehide',()=>session.close(),on)
  view.addEventListener('contextmenu',e=>e.preventDefault(),on)
- let left=false,travel=0
+ const pinButton=node('aim-label')
+ pinButton.addEventListener('pointerdown',e=>{
+  e.preventDefault()
+  if(e.button===0||e.button===1)tap('web')
+ },on)
+ pinButton.addEventListener('click',e=>{if(e.detail===0)tap('web')},on)
  view.addEventListener('pointerdown',e=>{
   if(paused)return
   e.preventDefault()
   if(e.pointerType==='mouse'){
    if(e.button===1){tap('web');return}
    if(e.button===2){mouseSwing=true;swing()}
-   if(e.button===0){left=true;travel=0}
+   if(e.button===0){left=true;mouseStruck=false;travel=0;nextStrike=performance.now()+155}
   }
   view.setPointerCapture(e.pointerId);drag=e.pointerId;tx=e.clientX;ty=e.clientY
  },on)
@@ -101,7 +110,7 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
  },on)
  const release=(e:PointerEvent)=>{
   if(e.pointerId===drag){
-   if(left&&travel<7&&e.type==='pointerup')tap('attack')
+   if(left&&!mouseStruck&&travel<7&&e.type==='pointerup')tap('attack')
    left=false;drag=-1
   }
   if(e.pointerId===joy){joy=-1;ax=az=0;knob.style.transform=''}
@@ -113,8 +122,8 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   joy=e.pointerId;stick.setPointerCapture(joy);ax=clamp((e.clientX-jx)/37,-1,1);az=clamp((jy-e.clientY)/37,-1,1)
  },on)
  for(const button of el.querySelectorAll<HTMLButtonElement>('[data-play]')){
-  button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);button.classList.add('pressed');tap(button.dataset.play!);if(button.dataset.play==='swing'){touchSwing=true;swing()}},on)
-  button.addEventListener('lostpointercapture',()=>{button.classList.remove('pressed');if(button.dataset.play==='swing'){touchSwing=false;swing()}},on)
+  button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);button.classList.add('pressed');tap(button.dataset.play!);if(button.dataset.play==='attack')touchAttack=true;if(button.dataset.play==='swing'){touchSwing=true;swing()}},on)
+  button.addEventListener('lostpointercapture',()=>{button.classList.remove('pressed');if(button.dataset.play==='attack')touchAttack=false;if(button.dataset.play==='swing'){touchSwing=false;swing()}},on)
  }
  const rescue=el.querySelector<HTMLButtonElement>('[data-play=rescue]')!
  const people=new Map<string,ReturnType<typeof character>>()
@@ -128,24 +137,30 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const shot=line.clone();shot.geometry=line.geometry.clone()
   scene.add(figure.root,line,shot)
   figure.root.position.copy(p)
-  return {figure,line,shot,pulse,shade:shadow(scene)}
+  return {figure,line,shot,pulse,shade:shadow(scene),hand:1,links:-1}
  }
  const civilian=rig(defaults,'woman'),zone=disc('#52ffba',5.7),pickup=disc('#ffb847',2.2)
  scene.add(civilian.root)
  const civShade=shadow(scene)
  const enemies=session.state.enemies.map((e)=>{
   const r=rig(defaults,'enemy',e.variant);scene.add(r.root)
-  return {...r,trap:web(scene),shade:shadow(scene)}
+  r.root.position.copy(e);return {...r,trap:web(scene),shade:shadow(scene)}
  })
  const markers=new Map<string,HTMLElement>()
  const v=new T.Vector3(),focus=new T.Vector3(),arm=new T.Vector3(),goal=new T.Vector3()
+ let waypointX=0,waypointY=0
  function label(key:string,text:string,point:Point,h:number,color:string,pin=false){
   let m=markers.get(key)
   if(!m){m=document.createElement('div');node('markers').appendChild(m);markers.set(key,m)}
   v.set(point.x,point.y+h,point.z).project(cam)
   const back=v.z>1
   if(!pin&&(back||Math.abs(v.x)>.98||Math.abs(v.y)>1)){m.hidden=true;return}
-  const x=clamp(back?(v.x>0?-1:1):v.x,-.82,.82),y=clamp(back?-.42:v.y,key==='mission'?-.59:-.72,.69)
+  const x=clamp(back?(v.x>0?-1:1):v.x,-.82,.82)
+  let y=clamp(back?-.42:v.y,key==='mission'?-.59:-.72,.69)
+  if(key==='mission'){waypointX=x;waypointY=y}
+  if(key==='crime'&&Math.abs(x-waypointX)*view.clientWidth<320&&Math.abs(y-waypointY)*view.clientHeight<72){
+   y=waypointY+(waypointY>.45?-1:1)*78/view.clientHeight
+  }
   m.hidden=false;m.textContent=back&&pin?'Behind · '+text:text;m.style.color=color
   m.style.left=50+x*50+'%';m.style.top=50-y*50+'%'
  }
@@ -156,7 +171,22 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   m.scale.set(1.24+gap*.12,2.1+gap*.12,1);m.material.opacity=.91/(1+gap*.5)
  }
  let chaseRange=4.65,orbit=0,downTilt=0,lastShot=0,engaged=false
- let last=start,acc=0,prevRope=false,prevHp=100,prevScore=0,prevCD=0,prevPunch=0,until=0
+ const previous=new Map<Point,T.Vector3>()
+ function remember(body:Point){
+  if(!previous.has(body))previous.set(body,new T.Vector3())
+  previous.get(body)!.copy(body)
+ }
+ function follow(pos:T.Vector3,body:Point,dt:number){
+  goal.copy(body)
+  const old=previous.get(body)
+  if(session.host){
+   if(old&&old.distanceToSquared(goal)<144)pos.lerpVectors(old,goal,acc*60)
+   else pos.copy(goal)
+  }else pos.lerp(goal,pos.distanceToSquared(goal)>144?1:1-Math.exp(-dt*19))
+ }
+ let radius=chaseRange,prevHits=0,duelSide=1
+ const lead=new T.Vector3()
+ let last=start,acc=0,prevLinks=0,prevHp=100,prevScore=0,prevCD=0,prevPunch=0,until=0
  function notice(text:string,ms=1800){node('notice').textContent=text;until=performance.now()+ms}
  function frame(now:number){
   const dt=clamp((now-last)/1000,0,.15);last=now
@@ -164,9 +194,21 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   const arrows=axes(keys)
   yaw+=(Number(keys.has('PageDown'))-Number(keys.has('PageUp')))*dt*2.45
   input.x=clamp(ax+arrows.x,-1,1);input.z=clamp(az+arrows.z,-1,1);input.yaw=yaw
+  const mouseHold=left&&travel<7
+  if(!paused&&now>=nextStrike&&(mouseHold||touchAttack||keys.has('Slash')||keys.has('Numpad1')||keys.has('KeyF'))){
+   if(mouseHold)mouseStruck=true
+   tap('attack')
+  }
   if(session.host){
+   const state=session.state
    acc+=dt
-   while(acc>=1/60){tick(session.state,session.inputs,1/60);acc-=1/60}
+   while(acc>=1/60){
+    if(acc<2/60){
+     for(const p of previous.keys())if(!state.players.some(a=>p===a)&&!state.enemies.some(a=>p===a))previous.delete(p)
+     state.players.forEach(remember);state.enemies.forEach(remember)
+    }
+    tick(state,session.inputs,1/60);acc-=1/60
+   }
   }
   session.send(now)
   const s=session.state,t=s.time,me=s.players.find(p=>p.id===session.id)
@@ -182,15 +224,21 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
   }
   for(const p of s.players){
    if(!people.has(p.id))people.set(p.id,character(p))
-   const {figure,line,shot,pulse,shade}=people.get(p.id)!
-   goal.set(p.x,p.y,p.z)
-   figure.root.position.lerp(goal,session.host||figure.root.position.distanceTo(goal)>12?1:1-Math.exp(-dt*19))
+   const actor=people.get(p.id)!,{figure,line,shot,pulse,shade}=actor
+   follow(figure.root.position,p,dt)
    const a=figure.root.rotation.y
-   figure.root.rotation.y=a+Math.atan2(Math.sin(-p.face-a),Math.cos(-p.face-a))*Math.min(1,dt*16)
+   figure.root.rotation.y=a+Math.atan2(Math.sin(-p.face-a),Math.cos(-p.face-a))*(1-Math.exp(-dt*(p.guard?32:17)))
    const hit=p.webCD>.55&&p.shot>=0?s.enemies[p.shot]:null
    const bound=hit?{x:hit.x,y:hit.y+1,z:hit.z}:undefined
-   const dual=!!p.rope&&s.carrier!==p.id
-   figure.pose(t,p,p.id===s.carrier,false,p.rope||bound,dual?bound:undefined)
+   if(p.rope&&actor.links!==p.links){
+    actor.links=p.links
+    const side=(p.rope.x-p.x)*Math.cos(p.face)+(p.rope.z-p.z)*Math.sin(p.face)
+    actor.hand=side<0&&s.carrier!==p.id?0:1
+   }
+   const leftLine=p.rope&&actor.hand===0
+   const rival=s.enemies[p.opponent]
+   const contactPoint=rival&&dist(p,rival)<1.45?rival:undefined
+   figure.pose(t,p,p.id===s.carrier,false,leftLine?bound:p.rope||bound,leftLine?p.rope!:p.rope?bound:undefined,contactPoint)
    contact(shade,figure.root.position,ground(p.x,p.z)?.y||0)
    function beam(wire:typeof line,end:Point|undefined,side:number,u:number){
     wire.visible=!!end
@@ -201,29 +249,45 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
     arm.lerp(goal.set(end.x,end.y,end.z),u)
     attr.setXYZ(1,arm.x,arm.y,arm.z);attr.needsUpdate=true;wire.frustumCulled=false
    }
-   beam(line,p.rope||undefined,1,1)
-   beam(shot,bound,dual?0:1,clamp((.9-p.webCD)/.1,0,1))
+   beam(line,p.rope||undefined,actor.hand,clamp(p.arc/.09,0,1))
+   beam(shot,bound,p.rope?1-actor.hand:1,clamp((.9-p.webCD)/.1,0,1))
    const wave=(p.look.power?7:4)-p.cd
    pulse.visible=wave<.6
    if(pulse.visible){pulse.position.copy(p);pulse.position.y+=.29;pulse.scale.setScalar(.7+wave*(p.look.power?22:5));pulse.material.opacity=1-wave/.6}
   }
   const player=people.get(me.id)!.figure.root
   const carrying=s.carrier===me.id,speed=Math.hypot(me.v.x,me.v.z)
-  const ease=1-Math.exp(-dt*5)
-  downTilt+=((me.wall?-.36:me.grounded?0:clamp(.15-me.v.y*.016,-.13,.49))-downTilt)*ease
+  const ease=1-Math.exp(-dt*5.5)
+  const rival=s.enemies[me.opponent]
+  const duel=me.guard>0&&rival&&dist(me,rival)<2.9&&me.grounded&&!carrying&&!me.dodge
+  const flight=!me.grounded&&!me.wall
+  if(duel&&Math.abs(orbit)<.06){
+   const dx=rival.x-me.x,dz=rival.z-me.z
+   duelSide=(dx*Math.cos(yaw)+dz*Math.sin(yaw))*(dx*Math.sin(yaw)-dz*Math.cos(yaw))>0?-1:1
+  }
+  const side=duel?duelSide*clamp(Math.abs(Math.cos(me.face-yaw))*1.03-.21,0,.82):
+   carrying&&me.grounded&&!input.x&&!input.z?.64:0
+  orbit+=(side-orbit)*(1-Math.exp(-dt*(duel?8:5)))
+  downTilt+=((me.wall?-.36:me.grounded?0:clamp(.12-me.v.y*.013,-.12,.42))-downTilt)*ease
   const elevation=clamp(pitch+downTilt,-.78,1.25)
-  orbit+=((carrying&&me.grounded&&!input.x&&!input.z?.64:0)-orbit)*ease
-  focus.copy(player.position);focus.y+=1.23
-  const range=(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
+  if(duel)goal.set((rival.x-me.x)*.46,-.16,(rival.z-me.z)*.46)
+  else if(flight)goal.set(me.v.x*.032,me.v.y*.018,me.v.z*.032)
+  else goal.set(0,0,0)
+  lead.lerp(goal,1-Math.exp(-dt*7))
+  focus.copy(player.position).add(lead);focus.y+=1.23
+  if(me.impact)focus.y+=Math.sin(me.impact*50)*me.impact*.48
+  const range=duel?(cam.aspect<1?3.9:3.02):(cam.aspect<1?5.55:carrying?4.06:4.46)+Math.min(2.55,speed*.081)
   chaseRange+=(range-chaseRange)*ease
-  let radius=chaseRange
-  // Orbit to a three-quarter view on pickup. Arrows keep their world heading.
+  let clearance=chaseRange
+  const fov=(cam.aspect<1?72:62)+clamp((speed-12)*.33,0,7)
+  if(Math.abs(cam.fov-fov)>.025){cam.fov+=(fov-cam.fov)*ease;cam.updateProjectionMatrix()}
+  // The combat camera frames both fighters without changing arrow-key direction.
   const viewYaw=yaw+orbit
-  
   for(let r=.4;r<=chaseRange;r+=.21){
    const b=ground(focus.x-Math.sin(viewYaw)*Math.cos(elevation)*r,focus.z+Math.cos(viewYaw)*Math.cos(elevation)*r,.12)
-   if(b&&b.y>focus.y+Math.sin(elevation)*r){radius=Math.max(.27,r-.23);break}
+   if(b&&b.y>focus.y+Math.sin(elevation)*r){clearance=Math.max(.27,r-.23);break}
   }
+  radius=Math.min(clearance,radius+(clearance-radius)*(1-Math.exp(-dt*9)))
   cam.position.set(-Math.sin(viewYaw)*Math.cos(elevation),Math.sin(elevation),Math.cos(viewYaw)*Math.cos(elevation)).multiplyScalar(radius).add(focus)
   cam.position.y=Math.max(cam.position.y,(ground(cam.position.x,cam.position.z)?.y||0)+.26)
   cam.lookAt(focus);cam.updateMatrixWorld()
@@ -245,47 +309,74 @@ export function play(el:HTMLElement,look:Look,prefs:Prefs,ticket:Ticket|null,exi
    label('mission','Rescue · '+Math.round(dist(me,s.woman))+' m',s.woman,2.35,'#ffc05c',true)
   }
   civilian.pose(t,undefined,false,!!s.carrier)
+  const aim=node('aim')
+  const target=(carrying&&me.rope)||me.webCD?-1:webTarget(s,me,yaw)
   let nearest=Infinity,near=-1
   s.enemies.forEach((e,i)=>{
    const r=enemies[i],d=dist(me,e)
    r.root.visible=(!e.dead||e.dead>19)&&d<78;r.trap(e);r.shade.visible=r.root.visible
-   if(r.root.visible){r.root.position.copy(e);r.root.rotation.y=-e.face;r.pose(t,e);contact(r.shade,e,e.y)}
+   if(r.root.visible){
+    follow(r.root.position,e,dt)
+    r.root.rotation.y=-e.face
+    const rival=s.players.find(p=>p.id===e.target&&dist(p,e)<1.42)
+    r.pose(t,e,false,false,undefined,undefined,rival)
+    contact(r.shade,r.root.position,e.y)
+   }
    if(e.dead)return
    if(d<nearest){near=i;nearest=d}
    if(!r.root.visible)return
-   if(d<22)label('e'+i,e.trap?'Pinned · '+Math.ceil(e.trap)+'s':e.wind?'Dodge!':e.hp<90?e.hp+' HP':'Hostile',e,2.21,e.trap?'#9cdbff':e.wind?'#ffe261':'#ff8779')
+   if(d<22&&(i!==target||e.wind))label('e'+i,e.trap?'Pinned · '+Math.ceil(e.trap)+'s':e.wind?(mobile?'Dodge!':'Dodge  [,]'):e.hp<90?e.hp+' HP':'Hostile',e,2.21,e.trap?'#9cdbff':e.wind?'#ffe261':'#ff8779')
   })
-  if(near>=0&&nearest>=19)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
+  if(near>=0&&nearest>=22&&near!==target)label('crime','Crime · '+Math.round(nearest)+' m',s.enemies[near],2.6,'#ff8779',true)
   const use=action(s,me)
-  const aim=node('aim'),target=carrying&&me.rope?-1:webTarget(s,me,yaw)
-  aim.style.display='none'
+  aim.style.display='none';highlighted=-1
   if(target>=0){
-   const e=s.enemies[target]
-   v.set(e.x,e.y+1,e.z).project(cam)
-   if(v.z<1&&Math.abs(v.x)<.96&&Math.abs(v.y)<.92){
-    aim.style.display='block';aim.style.left=(50+v.x*50)+'%';aim.style.top=(50-v.y*50)+'%';aim.style.opacity=me.webCD?'.35':'1'
+   const e=s.enemies[target],close=dist(me,e)<3
+   v.copy(enemies[target].root.position);v.y+=close?2.15:1.1;v.project(cam)
+   if(v.z<1&&Math.abs(v.x)<.99&&Math.abs(v.y)<.93){
+    highlighted=target
+    if(!(close&&(me.punch||me.closing||e.wind))){
+     aim.style.display='block';aim.style.left=(50+v.x*50)+'%';aim.style.top=(50-v.y*50)+'%'
+     aim.classList.toggle('close',close)
+     aim.classList.toggle('inward',v.x>.56)
+     aim.classList.toggle('outward',v.x<-.56)
+     pinButton.textContent=mobile?'Tap to pin':'Press Period (.) to pin'
+    }
    }
   }
   node('speed').textContent=!me.grounded&&speed>12?Math.round(speed*3.6)+' km/h':''
-  if(me.webCD>lastShot){sound(1540,110,.24,.11);notice('Web restraint',950)}
+  if(me.webCD>lastShot){sound(1540,110,.24,.11);notice('Web pinned · 6 seconds',950)}
   lastShot=me.webCD
   if(carrying&&!engaged)notice('Civilian secured',1300)
   engaged=carrying
   rescue.style.display=use?'flex':'none'
   node('goal').textContent=use==='Rescue'?'Pick up the civilian':carrying?'Carry the civilian to safety':s.carrier?'Protect your teammate':nearest<16?'Stop the criminals':'Reach the rooftop rescue'
-  node('prompt').textContent=use?(mobile?'Tap hand':'Enter')+' · '+use:carrying?(me.grounded&&nearest<8?(mobile?'Tap crosshair to defend':'Period (.) to pin • Enter inside the green zone'):me.rope?'Release to coast toward the green zone':mobile?'Hold chain to swing':'Hold Shift to swing • Enter to deliver'):nearest<13&&!me.rope?(mobile?'Crosshair to pin • Swords to strike':'Period (.) to pin • Slash (/) to strike • Comma (,) to dodge'):now-start<18000&&!me.rope?(mobile?'Left stick to run • Hold chain to swing':'Arrow keys to move • Space to jump • Hold Shift to swing'):''
+  const pinned=near>=0&&s.enemies[near].trap>0
+  const steer=mobile?'Steer with the stick':'Steer with ↑ ↓ ← →'
+  let tip=''
+  if(use)tip=(mobile?'Tap hand':'Enter')+' · '+use
+  else if(Math.max(Math.abs(me.x),Math.abs(me.z))>206)tip=mobile?'City edge • Steer back toward the towers':'City edge • Use the arrows to turn back'
+  else if(input.swing||me.rope)tip=steer+(mobile||mouseSwing?' • Release to coast':' • Release Shift to coast')
+  else if(carrying)tip=me.grounded?(mobile?'Hold chain to swing':'Hold Shift to swing • Enter to deliver'):'Land in the green zone'
+  else if(flight)tip=steer+(mobile?' • Hold chain to swing':' • Hold Shift to swing')
+  else if(nearest<=2.82)tip=mobile?'Hold swords to fight • » Dodge':'Hold / or left click to fight • Period (.) to pin • Comma (,) to dodge'
+  else if(pinned)tip=mobile?'Get close and tap swords':'Get close and press / or left click'
+  else if(nearest<13)tip=mobile?'Tap the pin label • Move close to fight':'Press Period (.) or middle click to pin • Move close to fight'
+  else if(now-start<18000)tip=mobile?'Left stick to run • Hold chain to swing':'Arrow keys to move • Space to jump • Hold Shift to swing'
+  node('prompt').textContent=tip
   node('health').style.width=clamp(me.hp,0,100)+'%'
   node('score').textContent=me.score+' pts'
   node('cool').textContent=me.cd?Math.ceil(me.cd)+'s':'Ready'
   node('hit').style.opacity=String(me.hit*2)
   if(me.score>prevScore){notice(me.score-prevScore>=500?'Civilian safe  +500':'Criminal defeated  +100');sound(490,1040,.36)}
-  if(me.rope&&!prevRope)sound(960,160,.27)
-  if(me.punch>prevPunch)sound(170,40,.16,.16)
+  if(me.links>prevLinks)sound(925,125,.22,.056)
+  if(me.punch>prevPunch)sound(260,72,.15,.036)
+  if(me.hits>prevHits){sound(138,32,.19,.23);sound(370,63,.082,.083)}
   if(me.cd>prevCD)sound(89,820,.47)
   if(me.hp<prevHp)sound(95,37,.28,.21)
   if(me.hp>prevHp)notice(engaged?'Try the rescue again':'Recovered on a rooftop')
   if(now>until)node('notice').textContent=''
-  prevRope=!!me.rope;prevHp=me.hp;prevScore=me.score;prevPunch=me.punch;prevCD=me.cd
+  prevLinks=me.links;prevHits=me.hits;prevHp=me.hp;prevScore=me.score;prevPunch=me.punch;prevCD=me.cd
   renderer.render(scene,cam)
  }
  renderer.setAnimationLoop(frame)

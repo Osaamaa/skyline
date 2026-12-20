@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {defaults,clamp,type Look,type Hero,type Enemy,type Point} from './sim'
+import {duration,contactTime,defaults,clamp,type Look,type Hero,type Enemy,type Point} from './sim'
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const down=vec(0,-1,0)
 const group=(parent:T.Object3D,x=0,y=0,z=0)=>{
@@ -190,25 +190,45 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'='hero',varian
  }
  const socket=group(chest,-.108,-.884,-.267)
  socket.rotation.y=Math.PI
- function pose(t:number,p?:Hero|Enemy,carrying=false,held=false,aim?:Point,offhand?:Point){
+ const ease=(v:number)=>{const u=clamp(v,0,1);return u*u*(3-2*u)}
+ const previous=limbs.map(()=>({upper:new T.Quaternion(),lower:new T.Quaternion()}))
+ let lastTime=-1
+ function pose(t:number,p?:Hero|Enemy,carrying=false,held=false,aim?:Point,offhand?:Point,opponent?:Point&{pin?:Point|null}){
   const h=p&&'rope' in p?p:null,e=p&&'trap' in p?p:null
+  const elapsed=t-lastTime
+  const blend=lastTime<0||elapsed<0||elapsed>.2?1:1-Math.exp(-Math.max(0,elapsed)*26)
+  lastTime=t
   const swing=h?.rope,air=h&&!h.grounded&&!h.wall
-  const run=h?(h.wall?1:air?0:Math.min(1,Math.hypot(h.v.x,h.v.z)/8)):e?(e.trap?0:e.pace*.78):0
+  const run=h?(h.wall?1:h.closing?.72:air?0:Math.min(1,Math.hypot(h.v.x,h.v.z)/8)):e?(e.trap?0:e.pace*.78):0
   const phase=p?.step||0,hit=p?.hit||0,breath=Math.sin(t*2.8),sway=Math.sin(phase)
-  const strike=h?.punch?Math.sin(Math.PI*h.punch/.37):e&&e.attack>1.02?Math.sin((1.35-e.attack)/.33*Math.PI):0
-  const kick=h?.combo===0?strike:0
+  const attacking=!!h?.punch,combo=h?.combo??(e?.blow&&e.blow%2?2:1)
+  const remaining=attacking?contactTime(combo)-(duration(combo)-h!.punch):
+   e?.wind?e.wind:e&&e.attack>1.08?e.attack-1.35:2
+  const active=attacking||!!e&&(!!e.wind||e.attack>1.08)
+  // Drive, contact, follow-through and recovery correspond to the simulation hit frame.
+  const strike=active?ease((.15-remaining)/.14)*ease((.205+remaining)/.17):0
+  const load=active?ease((.24-remaining)/.1)*ease(remaining/.12):0
+  const kick=combo===0?strike:0
+  const guarded=!carrying&&!held&&!air&&!h?.wall&&!h?.dodge&&!e?.dead&&!e?.trap
+   ? Math.max(active?1:0,ease((p?.guard||0)*5)):0
+  const punchSide=combo===1?-1:1
+  const restraint=opponent?.pin
+  const lowStrike=restraint&&opponent&&restraint.y<opponent.y+.5?strike:0
+  const lean=h?.lean||0
+  const suspended=swing?ease(Math.min(h!.arc/.19,(2.68-h!.arc)/.27)):0
+  const flight=air?clamp(Math.hypot(h.v.x,h.v.z)/27,0,1):0
   const bend=h?Math.sin(h.land/.23*Math.PI)*.15+Math.sin(h.dodge/.32*Math.PI)*.21:0
   const fall=e?.dead?clamp((23-e.dead)*3,0,1):0
-  const pinned=e?.trap&&e.pin?clamp((5.9-e.trap)*4,0,1):0
+  const pinned=e?.pin?(e.dead?1-fall:clamp((5.9-e.trap)*4,0,1)):0
   const low=e?.pin&&e.pin.y<e.y+.5?pinned:0
-  const injured=hit*.61
-  const bob=held?0:breath*.004-Math.abs(Math.cos(phase))*run*.048
-  body.position.set(0,.977+bob-bend-.83*fall-.44*low,0)
-  body.rotation.set(held?.015:fall*1.46+injured+(swing?.13:air?-.18:0),0,h?.dodge?-.25:0)
-  if(h?.flip)body.rotation.x-=Math.PI*2*(1-h.flip/.56)
-  const twist=carrying||held?0:Math.cos(phase)*run*.22+strike*(h?.combo===1?-.56:.56)
-  chest.rotation.set(held?0:carrying?.085:-run*.25-bend*1.6-.07*strike-low*.54-(e?.wind?.18:0),twist,held?.08:0)
-  head.rotation.set(held?.25:run*.2-.075+injured,held?-.49:Math.sin(t*.84)*.13,held?.22:0)
+  const injured=hit*ease((.39-hit)*14)*.8
+  const bob=held?0:breath*.004-Math.abs(Math.cos(phase))*run*.048-guarded*(.045+Math.cos(t*9)*.012+load*.035)
+  body.position.set(0,.977+bob-bend-.83*fall-.44*low-.145*lowStrike,0)
+  body.rotation.set(held?.015:fall*1.46+injured+flight*(-.31+.43*suspended),0,h?.dodge?-.25:-lean*.72)
+  if(h?.flip)body.rotation.x-=Math.PI*2*ease(1-h.flip/.56)
+  const twist=carrying||held?0:Math.cos(phase)*run*.22+guarded*(.17+punchSide*(strike*.61-load*.41))+injured*.69+lean*.31
+  chest.rotation.set(held?0:carrying?.085:-run*.25-bend*1.6-guarded*(.10+.21*strike-.13*load)+kick*.55-low*.54-lowStrike*.39,twist,held?.08:0)
+  head.rotation.set(held?.25:run*.2-.075+injured+strike*.16,held?-.49:Math.sin(t*.84)*.13-twist*.61,held?.22:0)
   for(const l of limbs){
    const {arm,elbow,hand,leg,knee,ankle,s}=l
    const cycle=s*sway,fold=Math.max(0,s*Math.cos(phase))
@@ -219,17 +239,43 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'='hero',varian
    elbow.rotation.set(.27+run*1.02,0,0);hand.rotation.set(0,0,0)
    if(air){
     const rising=clamp(h.v.y/14,-1,1)
-    leg.rotation.x=(s>0?.77:-.19)+.42*rising
+    leg.rotation.x=(s>0?.70:-.24)+.42*rising-flight*.27+lean*s*.44
     knee.rotation.x=s>0?-1.14:-.52
     arm.rotation.set(-.38-rising*.34,0,s*(.86-rising*.2));ankle.rotation.x=-.28
    }
-   if(swing){arm.rotation.set(-.63,0,s*.64);elbow.rotation.x=.24;leg.rotation.x+=Math.sin(t*4+s)*.16}
+   if(swing){
+    arm.rotation.set(-.53,0,s*(.78+lean*.24));elbow.rotation.x=.24
+    leg.rotation.x+=Math.sin(t*4+s)*.14*suspended;leg.rotation.z+=lean*.31
+    knee.rotation.x-=flight*.2
+   }
    if(h?.wall){arm.rotation.x=1.99+cycle*.72;leg.rotation.x=.66-cycle*.68;knee.rotation.x=-1.12}
    if(h?.flip||h?.dodge){leg.rotation.x=1.16;knee.rotation.x=-1.73;arm.rotation.set(.66,0,.37*s)}
-   if(e&&e.pace>.7||e?.wind){arm.rotation.x=.29;elbow.rotation.x=1.76}
-   if(e?.wind&&s===1){arm.rotation.x=-.7;elbow.rotation.x=1.35;arm.rotation.z=.66}
-   if(strike&&s===(h?.combo===1?-1:1)){arm.rotation.x=1.62*strike;elbow.rotation.x=.1}
-   if(kick&&s===1){leg.rotation.x=1.71*kick;knee.rotation.x=-.1}
+   if(guarded){
+    // Keep the off-hand near the cheek. The leading foot plants as the hips drive the shoulder.
+    const attackArm=punchSide===s&&combo!==0
+    const lead=s===-1
+    const phaseBend=.25+load*.20
+    leg.rotation.x+=guarded*((lead?.56:-.14)+phaseBend*.32)+lowStrike*.39
+    leg.rotation.z+=guarded*s*.12
+    knee.rotation.x-=guarded*(lead?.82:.29)+lowStrike*.78
+    ankle.rotation.x+=guarded*(lead?.21:.38)+lowStrike*.39
+    if(combo===0&&s===1){
+     leg.rotation.x+=load*1.19+kick*1.67;leg.rotation.z*=1-kick
+     knee.rotation.x+=kick*.26-load*.95
+     ankle.rotation.x*=1-strike
+    }
+    const fist=vec(s*(.147+.029*breath),.401+.026*Math.sin(t*6+s),lead?-.28:-.236)
+    if(attackArm){
+     fist.z+=load*.15;fist.x+=s*.073*load;fist.y-=load*.12
+     const goal=opponent?vec(opponent.x,opponent.y+(combo===2?1.54:1.41)-lowStrike*.38,opponent.z):root.localToWorld(vec(.07*s,1.48,-.84))
+     const target=root.worldToLocal(goal)
+     target.z+=.186
+     target.x+=s*.054
+     fist.lerp(chest.worldToLocal(root.localToWorld(target)),strike)
+    }
+    reach(l,fist,vec(s*(.54+(combo===2?.7:0)),-1,.18))
+    hand.rotation.x=-.12
+   }
    if(pinned){
     arm.rotation.z=s*(low?.1:1.24);arm.rotation.x=low?.61:-.13;elbow.rotation.x=low?.79:.08
     leg.rotation.set(low?1.51:.04,0,.23*s);knee.rotation.x=low?-2.74:-.17
@@ -248,8 +294,14 @@ export function rig(look:Look=defaults,role:'hero'|'enemy'|'woman'='hero',varian
    const target=s===1?aim:offhand
    if(hero&&target){
     const local=chest.worldToLocal(vec(target.x,target.y,target.z))
-    reach(l,local,vec(.3,-.5,.2))
+    reach(l,local,vec(s*.34,-.5,.2))
    }
+   const history=previous[s>0?1:0]
+   // Ease between the two launchers without delaying contact or breaking a rescue grip.
+   if(!guarded&&!held&&!carrying&&blend<1){
+    arm.quaternion.slerp(history.upper,1-blend);elbow.quaternion.slerp(history.lower,1-blend)
+   }
+   history.upper.copy(arm.quaternion);history.lower.copy(elbow.quaternion)
   }
  }
  return {root,body,chest,socket,pose,wrist:limbs[1].hand,arms:limbs}

@@ -5,7 +5,7 @@ import {defaults,powers,type Look} from '../game/sim'
 import {enter,leave,type Ticket} from '../game/network'
 import type {Running} from '../game/play'
 const moves=[Wind,Radio,Tornado]
-const help=[['Move • climb a wall','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing • release to coast','Hold Shift / right click','Hold chain'],['Pin to wall or ground','Period / middle click','Crosshair'],['Punch • kick','Slash / left click','Swords'],['Dodge','Comma','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Pause • free mouse','Esc','Pause']]
+const help=[['Move • steer in air','↑ ↓ ← →','Left stick'],['Look around','Mouse drag / PgUp PgDn','Drag view'],['Jump • flip in air','Space','↑'],['Swing between buildings','Hold Shift / right click','Hold chain'],['Pin to wall or ground','[ . ] or middle click','Crosshair'],['Jab • cross • kick','Hold [ / ] or left click','Hold swords'],['Dodge','Comma [ , ]','»'],['Special power','Backspace / Q','Bolt'],['Rescue • deliver','Enter','Hand'],['Pause • free mouse','Esc','Pause']]
 const colors=['#ff712d','#00d9ef','#c59aff','#ff344f','#caff43','#ffffff']
 const base={sound:true,quality:'Auto',touch:undefined as boolean|undefined}
 export default function Page(){
@@ -78,7 +78,7 @@ export default function Page(){
  </div>}
  <div ref={host} className={'stage '+(active?'live':'')}>
   <div id="hud"><div className="vital"><strong>{look.name}</strong><span id="score"/><div><i id="health"/></div><small><Power size={17}/> {powers[look.power]} <b id="cool"/></small></div>
-   <div id="goal"/><div id="aim"><Crosshair size={36}/></div><div id="speed"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
+   <div id="goal"/><div id="aim"><Crosshair size={32}/><button id="aim-label" type="button" aria-label="Pin with web">Press Period (.) to pin</button></div><div id="speed"/><div id="notice"/><div id="markers"/><div id="hit"/><div id="prompt"/></div>
   {active&&<nav className="tools">{room&&<button className="room" title="Copy room code" onClick={()=>navigator.clipboard.writeText(room).then(()=>{copy(true);setTimeout(()=>copy(false),1400)}).catch(()=>{})}>{copied?'Copied':room}<Copy size={15}/></button>}<button aria-label="Pause" className="square" onClick={()=>show('Pause')}><Pause/></button></nav>}
   <div className={'mobile '+(touch?'touch':'')}><div id="stick"><div/></div>
     <button data-play="jump" aria-label="Jump"><ArrowUp/></button><button data-play="swing" aria-label="Swing"><Link2/></button>
@@ -100,7 +100,7 @@ export default function Page(){
    <label>Special ability</label><div className="powers">{moves.map((Icon,i)=><button key={i} onClick={()=>wear({...look,power:i})} className={look.power===i?'selected':''}><Icon/>{powers[i]}</button>)}</div>
    <p>{['Launch forward at high speed.','Blast nearby enemies away.','Bind nearby enemies for five seconds.'][look.power]}</p>
    <button className="row hot" onClick={close}><Check/>Save Hero<ChevronRight/></button></div></div>}
-  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Approach the gold marker and carry the civilian to the green zone. Aim toward a criminal and fire when the crosshair appears. Close in and strike to finish a pinned enemy.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
+  {panel==='Controls'&&<div className="guide">{help.map(row=><div key={row[0]}>{row[0]}<kbd>{row[touch?2:1]}</kbd></div>)}<p>Hold swing to catch the next building automatically. Steer in the air and release to coast. Select the pin label to web a criminal for six seconds. Move in close and hold attack to finish the fight. Carry the civilian from gold to green.</p>{active&&<button className="row hot" onClick={close}>Resume</button>}</div>}
   {(panel==='Settings'||panel==='Pause')&&<>
    {active&&<button className="row hot" onClick={close}><Play/>Resume<ChevronRight/></button>}
    {room&&<p>Room {room} · Online play continues while this menu is open.</p>}

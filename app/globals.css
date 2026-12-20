@@ -137,3 +137,15 @@ kbd{font:700 14px Barlow;padding:6px 9px}
 .mobile button.pressed{background:#ff782d!important}
 @media(max-width:570px){#prompt{top:auto;bottom:32%;max-width:84%;white-space:normal}#goal{top:110px}.live .mobile #stick{left:1%;bottom:6%}#markers div{font-size:12px}}
 @media(max-height:490px){.live #prompt{bottom:1%;font-size:12px;max-width:37%;white-space:normal} .live #goal{font-size:12px}}
+#aim{z-index:2;color:#ffe6ba}
+#aim svg{display:block;stroke-width:1.85}
+#aim-label{pointer-events:auto;position:absolute;top:calc(100% + 5px);left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;line-height:1.25;font-weight:700;color:#ffefda;border:1px solid #ffb065b3;border-radius:5px;background:#101820ed;padding:6px 11px;touch-action:none}
+#aim-label:hover,#aim-label:active{background:#ae4a0b;color:white}
+#aim.close svg{display:none}
+#aim.close #aim-label{top:0;transform:translate(-50%,-100%)}
+#aim.inward #aim-label{transform:translateX(-93%)}
+#aim.inward.close #aim-label{transform:translate(-93%,-100%)}
+@media(max-width:640px){#aim-label{font-size:12px;padding:8px 10px}}
+
+#aim.outward #aim-label{transform:translateX(-7%)}
+#aim.outward.close #aim-label{transform:translate(-7%,-100%)}

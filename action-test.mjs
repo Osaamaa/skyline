@@ -30,6 +30,7 @@ function setup(){
  assert.ok(dist(e,e.from)>2)
  const against=ground(e.x,e.z,.31);assert.ok(against)
  Object.assign(p,point(e.x+1.1,e.y,e.z));c.attack++;advance(1)
+ assert.equal(p.score,0);advance(18)
  assert.equal(p.score,100);assert.ok(e.dead)
 }
 {

@@ -1,5 +1,5 @@
 import {rig,clear} from './game/rig.ts'
-import {hero,defaults,point} from './game/sim.ts'
+import {hero,defaults,point,duration,contactTime} from './game/sim.ts'
 import {Vector3} from 'three'
 import assert from 'node:assert/strict'
 const adult=rig(),passenger=rig(defaults,'woman')
@@ -22,3 +22,18 @@ for(let i=0;i<150;i++){
 }
 clear(adult.root)
 console.log('PASS: 150 carry pose samples with running, direction changes, swings, falling and landing')
+const fighter=rig()
+for(const move of [1,2,0,'low']){
+ const combo=move==='low'?1:move
+ const distance=combo===0?1.01:.825
+ const opponent=point(0,0,-distance)
+ if(move==='low')opponent.pin=point(0,.05,-distance)
+ Object.assign(p,point(),{combo,guard:.84,step:0,land:0,punch:duration(combo)-contactTime(combo),v:point()})
+ fighter.pose(3+combo,p,false,false,undefined,undefined,opponent)
+ const limb=fighter.arms[combo===1?0:1]
+ const tip=combo===0?limb.ankle.localToWorld(new Vector3(0,-.079,-.09)):limb.hand.localToWorld(new Vector3(0,-.088,0))
+ const target=new Vector3(0,move==='low'?1.03:combo===0?1:combo===1?1.41:1.54,-distance)
+ console.log('Strike',move,tip.toArray().map(v=>v.toFixed(3)))
+ assert.ok(tip.distanceTo(target)<.20,'Attack reaches the opponent')
+}
+clear(fighter.root)

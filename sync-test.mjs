@@ -20,6 +20,14 @@ try{
   guests.push(new Session({...defaults,name:'Friend '+i,power:i},controls(),ticket,e=>errors.push(e)))
  }
  await until(()=>guests.every(g=>g.state.players.length===4))
+ guests[1].input.aim=6;guests[1].input.web++
+ await until(()=>guests.every(g=>g.state.enemies[6].trap>0&&g.state.players.find(p=>p.id===guests[1].id).shot===6))
+ guests[1].input.swing=true;guests[1].input.z=1
+ await until(()=>guests.every(g=>g.state.players.find(p=>p.id===guests[1].id).links>=2))
+ guests[1].input.x=-1;guests[1].input.z=0
+ await until(()=>guests.every(g=>g.state.players.find(p=>p.id===guests[1].id).v.x< -5))
+ guests[1].input.swing=false;guests[1].input.x=0
+ await until(()=>guests.every(g=>!g.state.players.find(p=>p.id===guests[1].id).rope))
  guests[0].input.z=1
  await until(()=>guests.every(g=>g.state.players.find(p=>p.id===guests[0].id).z<0))
  guests[0].input.z=0;guests[2].input.power++
@@ -29,7 +37,7 @@ try{
  assert.deepEqual(errors,[])
  host.close()
  await until(()=>errors.length===3)
- console.log('PASS: four simulation clients, movement, host and guest specials, HTTP fallback, host closure')
+ console.log('PASS: four simulation clients, targeted pin, chained swings, steering, movement, host and guest specials, HTTP fallback, host closure')
 }finally{
  clearInterval(run);host.close();guests.forEach(g=>g.close())
 }
